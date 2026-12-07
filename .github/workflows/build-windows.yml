@@ -1,6 +1,10 @@
 name: Build Windows x64
 
 on:
+  push:
+    branches: [dev]
+    paths:
+      - '.github/workflows/build-windows.yml'
   workflow_dispatch:
     inputs:
       version:
@@ -12,7 +16,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: publish-release
+  group: ${{ github.event_name == 'push' && 'package-dev-windows' || 'publish-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -44,13 +48,16 @@ jobs:
 
   build:
     needs: prepare
-    if: needs.prepare.outputs.should_build == 'true'
+    if: >-
+      !cancelled() &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
+       needs.prepare.outputs.should_build == 'true')
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
+          ref: ${{ needs.prepare.outputs.sha || github.sha }}
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Restore runtime download cache
@@ -66,7 +73,40 @@ jobs:
         run: rustup show
       - name: Build and verify release packages
         shell: pwsh
-        run: ./scripts/build.ps1 -Action Package -InstallerMode Auto -PnpmStore .build/pnpm-store
+        run: ./scripts/build.ps1 -Action Package -PnpmStore .build/pnpm-store
+      - name: Verify the Windows ZIP and executable
+        shell: python {0}
+        run: |
+          import hashlib
+          import json
+          import struct
+          import zipfile
+          from pathlib import Path
+
+          version = json.loads(Path("interface.json").read_text(encoding="utf-8"))["version"]
+          package = Path("artifacts") / f"MaaPetit-v{version}-win-x86_64.zip"
+          checksums = package.with_name(f"MaaPetit-v{version}-SHA256SUMS.txt")
+          recorded = dict(line.split("  ", 1)[::-1] for line in checksums.read_text().splitlines())
+          with package.open("rb") as stream:
+              digest = hashlib.file_digest(stream, "sha256").hexdigest()
+          if digest != recorded[package.name]:
+              raise SystemExit("Windows package SHA-256 mismatch")
+          with zipfile.ZipFile(package) as archive:
+              corrupt = archive.testzip()
+              if corrupt is not None:
+                  raise SystemExit(f"ZIP integrity check failed for {corrupt}")
+              required = {"MaaPetit.exe", "interface.json", "python/python.exe", "maafw/MaaFramework.dll"}
+              names = set(archive.namelist())
+              if required - names:
+                  raise SystemExit(f"Missing required files: {sorted(required - names)}")
+              with archive.open("MaaPetit.exe") as executable:
+                  header = executable.read(64)
+                  if header[:2] != b"MZ":
+                      raise SystemExit("MaaPetit.exe is missing its DOS header")
+                  executable.seek(struct.unpack_from("<I", header, 60)[0])
+                  if executable.read(6) != b"PE\x00\x00\x64\x86":
+                      raise SystemExit("MaaPetit.exe is not a Windows x64 PE")
+          print(f"{package.name}  SHA-256 {digest}")
       - name: Upload npm diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
