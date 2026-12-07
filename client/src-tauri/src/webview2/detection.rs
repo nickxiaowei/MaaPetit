@@ -43,6 +43,7 @@ pub fn is_webview2_disabled() -> Option<String> {
     let app_ids = [
         "*",
         "org.maapetit.desktop",
+        "mxu.exe",
         executable_name.unwrap_or("MaaPetit.exe"),
     ];
     for root in [HKEY::LOCAL_MACHINE, HKEY::CURRENT_USER] {

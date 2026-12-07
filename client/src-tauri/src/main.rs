@@ -27,6 +27,12 @@ fn main() {
 
         // Only the Windows-installed Evergreen Runtime is supported.
         std::env::remove_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER");
+        std::env::set_var("WEBVIEW2_RELEASE_CHANNELS", "0");
+        if !cfg!(debug_assertions) {
+            std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+            std::env::remove_var("WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER");
+            std::env::remove_var("WEBVIEW2_WAIT_FOR_SCRIPT_DEBUGGER");
+        }
         if !webview2::ensure_webview2() {
             std::process::exit(1);
         }

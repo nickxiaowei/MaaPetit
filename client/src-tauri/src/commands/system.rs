@@ -402,6 +402,7 @@ fn verify_microsoft_signature(path: &std::path::Path, file: &std::fs::File) -> R
     use windows::Win32::Security::Cryptography::{
         CertGetNameStringW, CertVerifyCertificateChainPolicy, CERT_CHAIN_POLICY_MICROSOFT_ROOT,
         CERT_CHAIN_POLICY_PARA, CERT_CHAIN_POLICY_STATUS, CERT_NAME_SIMPLE_DISPLAY_TYPE,
+        MICROSOFT_ROOT_CERT_CHAIN_POLICY_CHECK_APPLICATION_ROOT_FLAG,
     };
     use windows::Win32::Security::WinTrust::{
         WinVerifyTrust, WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain,
@@ -443,24 +444,36 @@ fn verify_microsoft_signature(path: &std::path::Path, file: &std::fs::File) -> R
             !provider.is_null() && {
                 let signer = WTHelperGetProvSignerFromChain(provider, 0, false, 0);
                 signer.as_ref().is_some_and(|signer_data| {
-                    let para = CERT_CHAIN_POLICY_PARA {
-                        cbSize: size_of::<CERT_CHAIN_POLICY_PARA>() as u32,
-                        ..Default::default()
-                    };
-                    let mut chain_status = CERT_CHAIN_POLICY_STATUS {
-                        cbSize: size_of::<CERT_CHAIN_POLICY_STATUS>() as u32,
-                        ..Default::default()
-                    };
-                    if signer_data.pChainContext.is_null()
-                        || !CertVerifyCertificateChainPolicy(
+                    if signer_data.pChainContext.is_null() {
+                        return false;
+                    }
+                    // Windows exposes the Microsoft 2011 application-signing
+                    // root as a separate check from the default Microsoft roots.
+                    let microsoft_root = [
+                        Default::default(),
+                        MICROSOFT_ROOT_CERT_CHAIN_POLICY_CHECK_APPLICATION_ROOT_FLAG,
+                    ]
+                    .into_iter()
+                    .any(|flags| {
+                        let para = CERT_CHAIN_POLICY_PARA {
+                            cbSize: size_of::<CERT_CHAIN_POLICY_PARA>() as u32,
+                            dwFlags: flags,
+                            ..Default::default()
+                        };
+                        let mut chain_status = CERT_CHAIN_POLICY_STATUS {
+                            cbSize: size_of::<CERT_CHAIN_POLICY_STATUS>() as u32,
+                            ..Default::default()
+                        };
+                        CertVerifyCertificateChainPolicy(
                             CERT_CHAIN_POLICY_MICROSOFT_ROOT,
                             signer_data.pChainContext,
                             &para,
                             &mut chain_status,
                         )
                         .as_bool()
-                        || chain_status.dwError != 0
-                    {
+                            && chain_status.dwError == 0
+                    });
+                    if !microsoft_root {
                         return false;
                     }
                     let cert = WTHelperGetProvCertFromChain(signer, 0);
@@ -494,14 +507,16 @@ fn verify_microsoft_signature(path: &std::path::Path, file: &std::fs::File) -> R
         );
         (status, microsoft)
     };
-    if microsoft {
-        Ok(())
-    } else {
-        Err(format!(
-            "无法验证 VC++ 安装程序的微软数字签名（0x{:08X}）",
+    if status != 0 {
+        return Err(format!(
+            "VC++ 安装程序的数字签名校验失败（0x{:08X}）",
             status as u32
-        ))
+        ));
     }
+    if !microsoft {
+        return Err("VC++ 安装程序缺少受信任的微软签名。".into());
+    }
+    Ok(())
 }
 
 #[cfg(all(test, windows))]
