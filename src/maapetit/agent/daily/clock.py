@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from maapetit.agent.account_state import load_account_state, save_account_state
+from maapetit.agent.account_state import read_game_account, update_game_account
 
 # Verified from ed.obb BRefreshPolicyCfg (slot 583):
 # id=1 / 1000 REFRESH_POLICY_TYPE_DAILY = 21600s -> 06:00 local server time.
@@ -46,32 +46,17 @@ def server_week_key(now: datetime | None = None) -> str:
     return f"{iso.year}-W{iso.week:02d}"
 
 
-def _account_bucket(state: dict) -> dict:
-    uid = str(state.get("current_uid") or "default")
-    accounts = state.setdefault("accounts", {})
-    if not isinstance(accounts, dict):
-        accounts = {}
-        state["accounts"] = accounts
-    bucket = accounts.setdefault(uid, {})
-    if not isinstance(bucket, dict):
-        bucket = {}
-        accounts[uid] = bucket
-    return bucket
-
-
-def get_daily_progress(day_key: str | None = None) -> dict[str, dict]:
+def get_daily_progress(day_key: str | None = None, *, uid: str | None = None) -> dict[str, dict]:
     target_day = day_key or server_day_key()
-    state = load_account_state()
-    bucket = _account_bucket(state)
-    progress = bucket.get("daily_progress", {})
+    progress = read_game_account(uid).get("daily_progress", {})
     if not isinstance(progress, dict):
         return {}
     entry = progress.get(target_day, {})
     return dict(entry) if isinstance(entry, dict) else {}
 
 
-def is_module_completed_today(module_id: str, day_key: str | None = None) -> bool:
-    entry = get_daily_progress(day_key).get(module_id)
+def is_module_completed_today(module_id: str, day_key: str | None = None, *, uid: str | None = None) -> bool:
+    entry = get_daily_progress(day_key, uid=uid).get(module_id)
     return isinstance(entry, dict) and entry.get("status") == "done"
 
 
@@ -81,44 +66,39 @@ def record_module_result(
     summary: str,
     *,
     day_key: str | None = None,
-) -> None:
+    uid: str | None = None,
+) -> bool:
     target_day = day_key or server_day_key()
-    state = load_account_state()
-    bucket = _account_bucket(state)
-    progress = bucket.setdefault("daily_progress", {})
-    if not isinstance(progress, dict):
-        progress = {}
-        bucket["daily_progress"] = progress
-    day_map = progress.setdefault(target_day, {})
-    if not isinstance(day_map, dict):
-        day_map = {}
-        progress[target_day] = day_map
-    day_map[module_id] = {
-        "status": status,
-        "summary": summary,
-        "updated_at": server_now().isoformat(timespec="seconds"),
-    }
-    # Prune old day buckets to keep account_state.json compact.
-    keys = sorted(k for k in progress.keys() if isinstance(k, str))
-    for stale in keys[:-MAX_RETAINED_DAYS]:
-        progress.pop(stale, None)
 
-    # Mirror active game-day progress into top-level `tasks.petit_daily` so the
-    # desktop client's `get_account_state` command surfaces live daily progress.
-    tasks_map = state.setdefault("tasks", {})
-    if not isinstance(tasks_map, dict):
-        tasks_map = {}
-        state["tasks"] = tasks_map
-    tasks_map["petit_daily"] = {
-        "period": target_day,
-        "items": {
-            mid: {
-                "outcome": str(rec.get("status", "")),
-                "confirmed_at": str(rec.get("updated_at", "")),
-                "summary": str(rec.get("summary", "")),
-            }
-            for mid, rec in day_map.items()
-            if isinstance(rec, dict)
-        },
-    }
-    save_account_state(state)
+    def store(account):
+        progress = account.get("daily_progress")
+        if not isinstance(progress, dict):
+            progress = {}
+            account["daily_progress"] = progress
+        day_map = progress.get(target_day)
+        if not isinstance(day_map, dict):
+            day_map = {}
+            progress[target_day] = day_map
+        day_map[module_id] = {
+            "status": status,
+            "summary": summary,
+            "updated_at": server_now().isoformat(timespec="seconds"),
+        }
+        for stale in sorted(progress)[:-MAX_RETAINED_DAYS]:
+            del progress[stale]
+
+        # The desktop reads the active account's task record.
+        account["tasks"]["petit_daily"] = {
+            "period": target_day,
+            "items": {
+                mid: {
+                    "outcome": str(rec.get("status", "")),
+                    "confirmed_at": str(rec.get("updated_at", "")),
+                    "summary": str(rec.get("summary", "")),
+                }
+                for mid, rec in day_map.items()
+                if isinstance(rec, dict)
+            },
+        }
+
+    return update_game_account(uid, store)

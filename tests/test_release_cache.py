@@ -26,6 +26,38 @@ class ReleaseCacheTests(unittest.TestCase):
                 with self.assertRaisesRegex(FileNotFoundError, "Build the desktop client first"):
                     release.package(root / "client/src-tauri/target/release/mxu.exe")
 
+    def test_collect_dependency_licenses_uses_default_cargo_home_with_legacy_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            user_home = Path(tmp) / "user"
+            (root / ".build/cargo").mkdir(parents=True)
+            (root / "client/node_modules/.pnpm").mkdir(parents=True)
+            cargo_lock = root / "client/src-tauri/Cargo.lock"
+            cargo_lock.parent.mkdir()
+            cargo_lock.write_text(
+                '[[package]]\nname = "demo-crate"\nversion = "1.0.0"\n'
+                'source = "registry+https://github.com/rust-lang/crates.io-index"\n',
+                encoding="utf-8",
+            )
+            crate = user_home / ".cargo/registry/src/index/demo-crate-1.0.0"
+            crate.mkdir(parents=True)
+            (crate / "Cargo.toml").write_text(
+                '[package]\nname = "demo-crate"\nversion = "1.0.0"\n', encoding="utf-8"
+            )
+            (crate / "LICENSE").write_text("User Cargo registry license\n", encoding="utf-8")
+
+            output = Path(tmp) / "stage"
+            with (
+                mock.patch.object(release, "ROOT", root),
+                mock.patch.object(Path, "home", return_value=user_home),
+                mock.patch.dict(os.environ),
+            ):
+                os.environ.pop("CARGO_HOME", None)
+                release.collect_dependency_licenses(output)
+
+            notice = output / "licenses/dependencies/cargo/demo-crate@1.0.0/LICENSE"
+            self.assertEqual(notice.read_text(encoding="utf-8"), "User Cargo registry license\n")
+
     def test_collect_dependency_licenses_supports_compressed_crate_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             fake_root = Path(tmp) / "repo"

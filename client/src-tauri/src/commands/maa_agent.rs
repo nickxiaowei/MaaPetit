@@ -5,10 +5,10 @@
 use log::{debug, error, info, warn};
 use std::collections::{HashMap, VecDeque};
 use std::fs::OpenOptions;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, ChildStderr, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread;
 
 use chrono::Local;
@@ -90,6 +90,108 @@ mod agent_job {
             );
         }
     }
+}
+
+pub(crate) struct AgentChild(Arc<Mutex<Child>>);
+
+impl AgentChild {
+    fn id(&self) -> u32 {
+        self.0.lock().unwrap_or_else(|error| error.into_inner()).id()
+    }
+
+    fn try_wait(&self) -> io::Result<Option<ExitStatus>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .try_wait()
+    }
+}
+
+impl Drop for AgentChild {
+    fn drop(&mut self) {
+        terminate_agent(&self.0);
+    }
+}
+
+fn terminate_agent(child: &Mutex<Child>) {
+    let mut child = child.lock().unwrap_or_else(|error| error.into_inner());
+    if matches!(child.try_wait(), Ok(Some(_))) {
+        return;
+    }
+    if let Err(error) = child.kill().and_then(|()| child.wait().map(|_| ())) {
+        warn!(
+            "Could not terminate and reap Agent process {}: {error}",
+            child.id()
+        );
+    }
+}
+
+pub(crate) struct AgentProcessRegistry {
+    // None closes the registry permanently when the application exits.
+    children: Mutex<Option<Vec<Weak<Mutex<Child>>>>>,
+}
+
+impl Default for AgentProcessRegistry {
+    fn default() -> Self {
+        Self {
+            children: Mutex::new(Some(Vec::new())),
+        }
+    }
+}
+
+impl AgentProcessRegistry {
+    fn spawn(
+        &self,
+        command: &mut Command,
+    ) -> io::Result<(AgentChild, Option<ChildStdout>, Option<ChildStderr>)> {
+        // Register before exposing the child to the IPC handshake. Exit takes
+        // the same lock, so it either sees this child or prevents the spawn.
+        let mut children = self
+            .children
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let children = children
+            .as_mut()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::Interrupted, "Application is exiting"))?;
+        let mut child = command.spawn()?;
+        #[cfg(windows)]
+        agent_job::assign_child(&child);
+        let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+        let child = Arc::new(Mutex::new(child));
+        children.retain(|child| child.strong_count() != 0);
+        children.push(Arc::downgrade(&child));
+        Ok((AgentChild(child), stdout, stderr))
+    }
+
+    pub(crate) fn shutdown(&self) {
+        let children = self
+            .children
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .take()
+            .unwrap_or_default();
+        for child in children.into_iter().filter_map(|child| child.upgrade()) {
+            terminate_agent(&child);
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn shutdown_terminates_agents_before_they_are_attached_to_an_instance() {
+    let registry = AgentProcessRegistry::default();
+    let mut command = Command::new("sleep");
+    command.arg("60");
+    let (child, _, _) = registry.spawn(&mut command).unwrap();
+    assert!(child.try_wait().unwrap().is_none());
+
+    registry.shutdown();
+
+    assert!(child.try_wait().unwrap().is_some());
+    assert!(matches!(
+        registry.spawn(&mut command),
+        Err(error) if error.kind() == io::ErrorKind::Interrupted
+    ));
 }
 
 /// Agent 输出事件载荷
@@ -693,6 +795,7 @@ fn classify_runtime_probe(
 /// 启动单个 Agent 子进程并完成连接
 async fn start_single_agent(
     app: tauri::AppHandle,
+    maa_state: Arc<MaaState>,
     agent: AgentConfig,
     agent_index: usize,
     instance_id: String,
@@ -702,7 +805,7 @@ async fn start_single_agent(
     controller: ManagedController,
     tasker: BoundTasker,
     pi_envs: Arc<HashMap<String, String>>,
-) -> Result<(BoundAgentClient, std::process::Child), String> {
+) -> Result<(BoundAgentClient, AgentChild), String> {
     info!("[agent#{}] Starting agent: {:?}", agent_index, agent);
 
     // 将整个启动过程移入 spawn_blocking，避免阻塞 async runtime 线程
@@ -830,7 +933,7 @@ async fn start_single_agent(
             );
         }
 
-        let mut child = cmd.spawn().map_err(|e| {
+        let (child, stdout, stderr) = maa_state.agent_processes.spawn(&mut cmd).map_err(|e| {
             let mut msg = format!(
                 "Failed to spawn agent #{}: {} (path: {:?})",
                 agent_index, e, exec_path
@@ -841,8 +944,6 @@ async fn start_single_agent(
             msg
         })?;
 
-        #[cfg(windows)]
-        agent_job::assign_child(&child);
 
         // agent 日志文件路径（延迟创建：仅在有实际输出时才打开文件）
         let pid = child.id();
@@ -853,7 +954,7 @@ async fn start_single_agent(
         let recent_output = recent_output_new();
 
         // 在单独线程中读取 stdout
-        if let Some(stdout) = child.stdout.take() {
+        if let Some(stdout) = stdout {
             let lf = log_file.clone();
             let lf_path = agent_log_path.clone();
             let batcher = output_batcher.clone();
@@ -892,7 +993,7 @@ async fn start_single_agent(
         }
 
         // Stderr thread
-        if let Some(stderr) = child.stderr.take() {
+        if let Some(stderr) = stderr {
             let lf = log_file.clone();
             let lf_path = agent_log_path.clone();
             let batcher = output_batcher.clone();
@@ -937,8 +1038,6 @@ async fn start_single_agent(
                 "[agent#{}] Failed to set connect timeout ({}ms): {}",
                 agent_index, connect_timeout, e
             );
-            let _ = child.kill();
-            let _ = child.wait();
             return Err(format!(
                 "无法为 agent 设置连接超时（{}ms）：{}",
                 connect_timeout, e
@@ -981,8 +1080,6 @@ async fn start_single_agent(
                     e, connect_timeout, exit_hint, tail
                 ),
             );
-            let _ = child.kill();
-            let _ = child.wait();
             return Err(format!("{}{}", e, exit_hint));
         }
 
@@ -1001,8 +1098,6 @@ async fn start_single_agent(
             error!("[agent#{}] Failed to register sinks: {}", agent_index, e);
             let _ = bound_client.disconnect();
             drop(bound_client);
-            let _ = child.kill();
-            let _ = child.wait();
             return Err(e.to_string());
         }
 
@@ -1033,7 +1128,7 @@ pub async fn start_tasks_impl(
 
     // 声明在锁作用域之外，保证即使重建 tasker 期间提前 `?` 返回也在释放 instances 锁后析构。
     let mut stale_clients: Vec<BoundAgentClient> = Vec::new();
-    let mut stale_children: Vec<std::process::Child> = Vec::new();
+    let mut stale_children: Vec<AgentChild> = Vec::new();
     let mut stale_tasker: Option<BoundTasker> = None;
 
     let (resource, controller, tasker, start_generation) = {
@@ -1140,10 +1235,7 @@ pub async fn start_tasks_impl(
             let _ = client.disconnect();
         }
         drop(stale_clients);
-        for mut child in stale_children {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        drop(stale_children);
     }
     drop(stale_tasker);
 
@@ -1164,7 +1256,7 @@ pub async fn start_tasks_impl(
 
             // 用于收集所有成功启动的 agent，失败时需要回滚清理
             let mut new_clients: Vec<BoundAgentClient> = Vec::new();
-            let mut new_children: Vec<std::process::Child> = Vec::new();
+            let mut new_children = Vec::new();
 
             for (idx, config) in configs.iter().enumerate() {
                 let cancelled = {
@@ -1185,10 +1277,7 @@ pub async fn start_tasks_impl(
                         let _ = client.disconnect();
                     }
                     drop(new_clients);
-                    for mut child in new_children {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                    }
+                    drop(new_children);
                     return Err("MXU_PRE_ACTION_CANCELLED".to_string());
                 }
 
@@ -1202,6 +1291,7 @@ pub async fn start_tasks_impl(
 
                 match start_single_agent(
                     app_handle,
+                    Arc::clone(maa_state),
                     config.clone(),
                     idx,
                     inst_id,
@@ -1229,10 +1319,7 @@ pub async fn start_tasks_impl(
                             let _ = client.disconnect();
                         }
                         drop(new_clients);
-                        for mut child in new_children {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                        }
+                        drop(new_children);
                         return Err(format!("Agent start failed: {}", e));
                     }
                 }
@@ -1266,10 +1353,7 @@ pub async fn start_tasks_impl(
                     let _ = client.disconnect();
                 }
                 drop(new_clients);
-                for mut child in new_children {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                }
+                drop(new_children);
                 return Err("MXU_PRE_ACTION_CANCELLED".to_string());
             }
 
@@ -1465,7 +1549,7 @@ pub fn stop_agent_impl(maa_state: &Arc<MaaState>, instance_id: &str) -> Result<(
 
     // 子进程收尾放到后台：等待自然退出，超时强杀兜底，避免进程泄漏。
     thread::spawn(move || {
-        for (i, mut child) in children.into_iter().enumerate() {
+        for (i, child) in children.into_iter().enumerate() {
             debug!("Waiting for agent process #{} to exit...", i);
 
             let start = std::time::Instant::now();
@@ -1490,8 +1574,6 @@ pub fn stop_agent_impl(maa_state: &Arc<MaaState>, instance_id: &str) -> Result<(
 
             if !exited {
                 warn!("Agent process #{} did not exit in time, killing it...", i);
-                let _ = child.kill();
-                let _ = child.wait();
             } else {
                 info!("Background: Agent #{} child process exited", i);
             }

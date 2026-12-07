@@ -3,10 +3,36 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import re
+
+
+_JSONC_TOKEN = re.compile(r'"(?:[^"\\]|\\[\s\S])*"|//[^\r\n]*|/\*[\s\S]*?\*/|[^\s]')
 
 
 def read_json(path: Path) -> dict:
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+    content = path.read_text(encoding="utf-8-sig")
+    try:
+        return json.loads(content)
+    except json.JSONDecodeError:
+        pass
+
+    # Leave quoted strings intact and replace syntax extensions with spaces.
+    normalized = list(content)
+    previous = None
+    trailing_comma = None
+    for match in _JSONC_TOKEN.finditer(content):
+        token = match[0]
+        if token.startswith(("//", "/*")):
+            normalized[match.start():match.end()] = [ch if ch in "\r\n" else " " for ch in token]
+            continue
+        if trailing_comma is not None and token in ("}", "]"):
+            normalized[trailing_comma] = " "
+        trailing_comma = (
+            match.start() if token == "," and previous not in (None, "[", "{", ":", ",")
+            else None
+        )
+        previous = token
+    return json.loads("".join(normalized))
 
 
 def parse_custom_param(payload, label: str = "参数") -> dict:

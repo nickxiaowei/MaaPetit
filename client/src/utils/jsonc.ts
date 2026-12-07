@@ -20,7 +20,7 @@ function logParseErrors(errors: ParseError[], sourceName?: string): void {
 
 export function parseJsonc<T>(content: string, sourceName?: string): T {
   const errors: ParseError[] = [];
-  const result = parse(content, errors, {
+  const result = parse(content.replace(/^\uFEFF/, ''), errors, {
     allowTrailingComma: true,
   });
 
@@ -36,7 +36,7 @@ export function parseJsonc<T>(content: string, sourceName?: string): T {
  */
 export function parseJsoncStrict<T>(content: string, sourceName?: string): T | null {
   const errors: ParseError[] = [];
-  const result = parse(content, errors, {
+  const result = parse(content.replace(/^\uFEFF/, ''), errors, {
     allowTrailingComma: true,
   });
 

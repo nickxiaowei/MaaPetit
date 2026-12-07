@@ -21,7 +21,7 @@ const log = loggers.app;
 
 // 本 fork 通过 Git 同步，不接受客户端更新包。
 export const PROJECT_UPDATES_ENABLED = false;
-export const FORK_BUILD_GUIDE_URL = 'https://github.com/nickxiaowei/MaaPetit/blob/main/BUILDING.md';
+export const FORK_BUILD_GUIDE_URL = __MAAPETIT_BUILD_GUIDE_URL__;
 
 // 下载状态标志，防止重复检查或下载
 let isDownloading = false;

@@ -390,8 +390,7 @@ def collect_dependency_licenses(output: Path):
         info = read_json(package_json)
         collect(package_json.parent, "npm", info["name"], info["version"], info.get("license"))
 
-    cargo_home = Path(os.environ.get("CARGO_HOME") or
-                      (ROOT / ".build/cargo" if (ROOT / ".build/cargo").is_dir() else Path.home() / ".cargo"))
+    cargo_home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
     registry_src = cargo_home / "registry/src"
     registry_cache = cargo_home / "registry/cache"
     if not registry_src.is_dir() and not registry_cache.is_dir():

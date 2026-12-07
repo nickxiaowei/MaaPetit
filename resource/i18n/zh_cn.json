@@ -49,7 +49,7 @@
   "task.auto_navigate.label": "自动寻路（前往星空街市 / 找友邻）",
   "task.auto_navigate.description": "通过地图开启追踪信标，自动转向、冲刺、跳过障碍并绕上栈桥台阶，支持自动找艾莎莎尼传送至星空街市或寻找任意指定友邻。",
   "task.redeem_codes.label": "兑换码兑换",
-  "task.redeem_codes.description": "自动进入 手机 → 设置 → 账号 → 前往兑换，通过内置粘贴按钮批量兑换输入的兑换码并自动确认提示。",
+  "task.redeem_codes.description": "自动进入 手机 → 设置 → 账号 → 前往兑换，直接输入并批量兑换兑换码，自动确认提示。",
   "task.fishing_spot.label": "定点自动钓鱼",
   "task.fishing_spot.description": "面向水面站定并手持鱼竿后启动，自动按住左键抛竿、多尺度识别鱼钩咬钩图标、长按收线并在鱼线变红时自动松手防断线，完成后自动关闭新图鉴气泡并继续下一竿。",
   "task.fishing_coastal.label": "海岸巡逻自动钓鱼",

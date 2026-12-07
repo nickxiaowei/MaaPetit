@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 
 declare const __MXU_VERSION__: string;
+declare const __MAAPETIT_BUILD_GUIDE_URL__: string;
 
 declare module 'driver.js' {
   export interface Driver {

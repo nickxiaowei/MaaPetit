@@ -893,9 +893,26 @@ function App() {
       }
 
       log.info('加载完成, 项目:', result.interface.name);
-      setLoadingState('success');
       // 完成配置加载后，允许后续状态变更自动保存
       setConfigPersistenceReady(true);
+      // Seed the task tabs before rendering first-run choices or dispatching autostart.
+      const storeState = useAppStore.getState();
+      const presets = storeState.projectInterface?.preset;
+      if (presets?.length && !storeState.presetInitialized) {
+        const langKey = getInterfaceLangKey(storeState.language);
+        let firstInstanceId: string | undefined;
+        for (const preset of presets) {
+          const label = storeState.resolveI18nText(preset.label, langKey) || preset.name;
+          const instanceId = storeState.createInstance(label, true);
+          storeState.applyPreset(instanceId, preset.name);
+          firstInstanceId ??= instanceId;
+        }
+        if (firstInstanceId) storeState.setActiveInstance(firstInstanceId);
+        storeState.setPresetInitialized(true);
+      } else if (storeState.instances.length === 0) {
+        createInstance(t('instance.defaultName'));
+      }
+      setLoadingState('success');
       if (isTauri()) {
         initializeExploration(useAppStore.getState().explorationEnabled);
       }
@@ -911,32 +928,6 @@ function App() {
 
       // 检查是否缺少 VC++ 运行库
       checkVCRedistMissing();
-
-      // 预设初始化：首次启动（或老用户升级）时，自动为每个预设创建一个 tab
-      setTimeout(() => {
-        const storeState = useAppStore.getState();
-        const currentInstances = storeState.instances;
-        const pi = storeState.projectInterface;
-        const presets = pi?.preset;
-
-        if (presets && presets.length > 0 && !storeState.presetInitialized) {
-          // 有预设且尚未完成预设初始化 → 为每个预设创建一个 tab 并应用
-          const langKey = getInterfaceLangKey(storeState.language);
-          let firstInstanceId: string | null = null;
-          for (const preset of presets) {
-            const label = storeState.resolveI18nText(preset.label, langKey) || preset.name;
-            const instanceId = storeState.createInstance(label, true);
-            storeState.applyPreset(instanceId, preset.name);
-            if (!firstInstanceId) firstInstanceId = instanceId;
-          }
-          // 创建完成后选中第一个预设 tab
-          if (firstInstanceId) storeState.setActiveInstance(firstInstanceId);
-          storeState.setPresetInitialized(true);
-        } else if (currentInstances.length === 0) {
-          // 无预设或已初始化且无实例 → 创建默认实例
-          createInstance(t('instance.defaultName'));
-        }
-      }, 0);
 
       // 检查是否为开机自启动，若配置了自动执行的实例则激活并启动任务
       // 或者手动启动时，如果勾选了"手动启动时也自动执行"，也自动执行
@@ -1293,11 +1284,8 @@ function App() {
 
     const handleStateChanged = (instanceId: string, kind: string) => {
       if (isTaskKind(kind)) pendingTaskKind = true;
-      if (kind === 'tasks-completed') {
-        useAppStore.getState().clearAllTaskRunOnce(instanceId);
-        if (useAppStore.getState().instances.some((item) => item.id === instanceId)) {
-          void focusWindow();
-        }
+      if (kind === 'tasks-completed' && useAppStore.getState().instances.some((item) => item.id === instanceId)) {
+        void focusWindow();
       }
       if (debounceTimer) clearTimeout(debounceTimer);
       const shouldSyncRunning = pendingTaskKind;
@@ -1329,6 +1317,19 @@ function App() {
       unsubscribe();
     };
   }, [refreshBackendStates]);
+
+  useEffect(() => subscribeBackendEvent<{ instance_id: string; selected_task_id: string }>(
+    'selected-task-started',
+    ({ instance_id, selected_task_id }) => {
+      const state = useAppStore.getState();
+      const instance = state.instances.find((item) => item.id === instance_id);
+      if (instance?.selectedTasks.some((task) => task.id === selected_task_id && task.runOnce)) {
+        state.setTaskRunOnce(instance_id, selected_task_id, false);
+      }
+    },
+    () => () => {},
+    (err) => log.warn('注册单次运行监听失败:', err),
+  ), []);
 
   // 检查 VC++ 运行库缺失（在加载完成后检查）
   const checkVCRedistMissing = useCallback(async () => {
@@ -1969,7 +1970,7 @@ function App() {
         <WebUIBetaBanner />
 
         {/* 欢迎弹窗 */}
-        {projectInterface.welcome && (
+        {setupVersion >= SETUP_VERSION && projectInterface.welcome && (
           <Suspense
             fallback={<div className="fixed inset-0 z-50 pointer-events-none" aria-hidden />}
           >

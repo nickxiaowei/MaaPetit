@@ -2,12 +2,43 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
+import { env } from "node:process";
 import type { Plugin } from "vite";
 
-// @ts-expect-error process is a nodejs global
-const host = process.env.TAURI_DEV_HOST;
+const host = env.TAURI_DEV_HOST;
+const sourceRoot = new URL("../", import.meta.url);
+
+function readGit(...args: string[]): string {
+  try {
+    return execFileSync("git", args, {
+      cwd: sourceRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+
+function buildGuideUrl(): string {
+  const hasCheckout = existsSync(new URL(".git", sourceRoot));
+  const ciRepository = env.GITHUB_ACTIONS === "true" ? env.GITHUB_REPOSITORY ?? "" : "";
+  const isGitHubBuild = /^[a-z0-9-]+\/[a-z0-9_.-]+$/i.test(ciRepository);
+  const origin = hasCheckout ? readGit("config", "--get", "remote.origin.url") : "";
+  const localRepository = origin.match(
+    /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([a-z0-9-]+\/[a-z0-9_.-]+?)(?:\.git)?\/?$/i,
+  )?.[1];
+  const repository = isGitHubBuild ? ciRepository : localRepository ?? "nickxiaowei/MaaPetit";
+  const publishedCheckout = hasCheckout && (isGitHubBuild || (
+    localRepository && readGit("branch", "--remotes", "--contains", "HEAD", "--list", "origin/*")
+  ));
+  const revision = publishedCheckout ? readGit("rev-parse", "HEAD") : "";
+  const ref = /^[a-f0-9]{40}$/i.test(revision) ? revision : "HEAD";
+  return `https://github.com/${repository}/blob/${ref}/docs/zh-cn/develop/build.md`;
+}
 
 const pkg = JSON.parse(
   readFileSync(new URL("./package.json", import.meta.url), "utf-8")
@@ -51,6 +82,7 @@ export default defineConfig(async () => ({
   },
   define: {
     __MXU_VERSION__: JSON.stringify(mxuVersion),
+    __MAAPETIT_BUILD_GUIDE_URL__: JSON.stringify(buildGuideUrl()),
   },
   build: {
     rollupOptions: {

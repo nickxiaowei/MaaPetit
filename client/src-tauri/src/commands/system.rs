@@ -192,18 +192,19 @@ pub fn is_workstation_locked() -> bool {
     }
 }
 
-/// 退出或重启前的统一收尾：清理 Agent 子进程、释放 Web 服务器监听端口、关闭鼠标守护并刷新遥测。
+/// 退出或重启前的统一收尾：清理 Agent 子进程、关闭鼠标守护并刷新遥测。
 ///
 /// 各子步骤均幂等，可安全在 `restart_app`、`restart_as_admin` 与 `RunEvent::Exit` 中重复调用。
 pub fn cleanup_before_exit(app_handle: &tauri::AppHandle) {
     if let Some(state) = app_handle.try_state::<Arc<MaaState>>() {
+        state.agent_processes.shutdown();
         state.cleanup_all_agent_children();
     }
     crate::mouse_guard::shutdown_server();
     super::telemetry::on_app_exit();
 }
 
-/// 优雅重启应用：先清理 Agent 子进程并等待 Web 服务器关闭监听套接字，再拉起新进程。
+/// 优雅重启应用：先清理 Agent 子进程，再拉起新进程。
 #[tauri::command]
 pub fn restart_app(
     app_handle: tauri::AppHandle,
@@ -218,38 +219,91 @@ pub fn restart_app(
     app_handle.restart();
 }
 
+#[cfg(any(windows, test))]
+fn windows_shell_parameters(args: impl IntoIterator<Item = impl AsRef<std::ffi::OsStr>>) -> String {
+    let mut parameters = String::new();
+    for arg in args {
+        if !parameters.is_empty() {
+            parameters.push(' ');
+        }
+        parameters.push('"');
+        let mut backslashes = 0;
+        for ch in arg.as_ref().to_string_lossy().chars() {
+            if ch == '\\' {
+                backslashes += 1;
+                continue;
+            }
+            // Backslashes only need escaping before a quote. The following
+            // backslash also escapes the literal quote itself.
+            let count = if ch == '"' {
+                backslashes * 2 + 1
+            } else {
+                backslashes
+            };
+            parameters.extend(std::iter::repeat_n('\\', count));
+            parameters.push(ch);
+            backslashes = 0;
+        }
+        parameters.extend(std::iter::repeat_n('\\', backslashes * 2));
+        parameters.push('"');
+    }
+    parameters
+}
+
+#[cfg(test)]
+#[test]
+fn elevation_parameters_preserve_windows_arguments() {
+    let arguments = [
+        "--autostart",
+        "--instance",
+        r#"周末 "海钓"\"#,
+        "",
+        r"C:\Game\Bin",
+        "--quit-after-run",
+    ];
+    let parameters = windows_shell_parameters(arguments);
+    assert_eq!(
+        parameters,
+        r#""--autostart" "--instance" "周末 \"海钓\"\\" "" "C:\Game\Bin" "--quit-after-run""#
+    );
+
+    #[cfg(windows)]
+    {
+        let argv = winsafe::CommandLineToArgv(&format!("MaaPetit.exe {parameters}")).unwrap();
+        assert!(argv.iter().skip(1).map(String::as_str).eq(arguments));
+    }
+}
+
+/// Relaunch the current application with the same arguments and request elevation.
+#[cfg(windows)]
+pub fn launch_elevated_copy() -> Result<(), String> {
+    use winsafe::co::{SEE_MASK, SW};
+    use winsafe::{ShellExecuteEx, SHELLEXECUTEINFO};
+
+    let exe_path = std::env::current_exe().map_err(|e| format!("获取程序路径失败: {}", e))?;
+    let parameters = windows_shell_parameters(std::env::args_os().skip(1));
+    ShellExecuteEx(&SHELLEXECUTEINFO {
+        file: &exe_path.to_string_lossy(),
+        parameters: (!parameters.is_empty()).then_some(parameters.as_str()),
+        verb: Some("runas"),
+        show: SW::SHOWNORMAL,
+        mask: SEE_MASK::NOASYNC | SEE_MASK::FLAG_NO_UI,
+        ..Default::default()
+    })
+    .map_err(|e| format!("以管理员身份启动失败: 错误码 {}", e.raw()))
+}
+
 /// 以管理员权限重启应用
 #[tauri::command]
 pub fn restart_as_admin(app_handle: tauri::AppHandle) -> Result<(), String> {
     #[cfg(windows)]
     {
-        use winsafe::co::{SEE_MASK, SW};
-        use winsafe::{ShellExecuteEx, SHELLEXECUTEINFO};
-
-        let exe_path = std::env::current_exe().map_err(|e| format!("获取程序路径失败: {}", e))?;
-
-        let exe_path_str = exe_path.to_string_lossy().to_string();
-
         info!("restart_as_admin: restarting with admin privileges");
-
-        let result = ShellExecuteEx(&SHELLEXECUTEINFO {
-            file: &exe_path_str,
-            verb: Option::from("runas"),
-            show: SW::SHOWNORMAL,
-            mask: SEE_MASK::NOASYNC | SEE_MASK::FLAG_NO_UI,
-            ..Default::default()
-        });
-
-        // ShellExecuteEx 返回 Result：Ok 表示成功，Err 表示失败
-        if let Err(e) = result {
-            Err(format!("以管理员身份启动失败: 错误码 {}", e.raw()))
-        } else {
-            info!("restart_as_admin: new process started, exiting current");
-            cleanup_before_exit(&app_handle);
-            // 退出当前进程
-            app_handle.exit(0);
-            Ok(())
-        }
+        launch_elevated_copy()?;
+        info!("restart_as_admin: new process started, exiting current");
+        cleanup_before_exit(&app_handle);
+        app_handle.exit(0);
+        Ok(())
     }
 
     #[cfg(not(windows))]

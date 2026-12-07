@@ -336,7 +336,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {
-            // 退出前统一清理 Agent 子进程、释放 Web 监听端口并收尾遥测
+            // 退出前统一清理 Agent 子进程并收尾遥测
             if matches!(event, tauri::RunEvent::Exit) {
                 commands::system::cleanup_before_exit(app_handle);
             }

@@ -477,7 +477,7 @@ fn backup_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("cache").join("config_backup")
 }
 
-/// 扫描并脱敏备份目录下所有 JSON 备份。无法解析的文件保持原样。
+/// 扫描并脱敏备份目录中的 JSON 和 JSONC 备份。无法解析的文件保持原样。
 pub fn scrub_backup_directory(data_dir: &Path) -> Result<usize, String> {
     let dir = backup_dir(data_dir);
     let entries = match std::fs::read_dir(&dir) {
@@ -495,27 +495,19 @@ pub fn scrub_backup_directory(data_dir: &Path) -> Result<usize, String> {
         let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
-        let Ok(mut value) = serde_json::from_str::<Value>(&content) else {
+        let strict = serde_json::from_str::<Value>(&content);
+        let requires_normalization = strict.is_err();
+        let Ok(mut value) = strict.or_else(|_| super::app_config::parse_jsonc(&content)) else {
             continue;
         };
-        if strip_credential_fields(&mut value) == 0 {
+        if strip_credential_fields(&mut value) == 0 && !requires_normalization {
             continue;
         }
         let Ok(redacted) = serde_json::to_string_pretty(&value) else {
             continue;
         };
-        // 使用同目录临时文件 + rename，避免写一半留下损坏备份。
-        let tmp = path.with_extension("json.tmp");
-        if let Err(error) = std::fs::write(&tmp, redacted) {
-            log::warn!("Credential migration: failed to write {:?}: {error}", tmp);
-            continue;
-        }
-        if let Err(error) = std::fs::rename(&tmp, &path) {
-            log::warn!(
-                "Credential migration: failed to replace {:?}: {error}",
-                path
-            );
-            let _ = std::fs::remove_file(&tmp);
+        if let Err(error) = super::utils::write_atomic(&path, redacted) {
+            log::warn!("Credential migration: failed to replace {:?}: {error}", path);
             continue;
         }
         scrubbed += 1;
@@ -1063,11 +1055,19 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
+        let jsonc = backup_dir.join("mxu-MaaEnd-20260103-000000.json");
+        std::fs::write(&jsonc, "{ /* comment secret */ \"keep\": true, }").unwrap();
         let invalid = backup_dir.join("mxu-MaaEnd-20260102-000000.json");
         std::fs::write(&invalid, "{not json").unwrap();
 
         let count = scrub_backup_directory(&dir).unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
+        let scrubbed_jsonc = std::fs::read_to_string(&jsonc).unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(&scrubbed_jsonc).unwrap(),
+            json!({"keep": true})
+        );
+        assert!(!scrubbed_jsonc.contains("comment secret"));
 
         let sanitized: Value =
             serde_json::from_str(&std::fs::read_to_string(&backup).unwrap()).unwrap();

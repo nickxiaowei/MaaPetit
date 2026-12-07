@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
-use std::process::Child;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -12,6 +11,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::hdr::{BoundAgentClient, BoundTasker, ManagedController};
 use maa_framework::resource::Resource;
+
+use super::maa_agent::{AgentChild, AgentProcessRegistry};
 
 // ============================================================================
 // 数据类型定义
@@ -222,7 +223,7 @@ pub struct InstanceRuntime {
     pub controller_config: Option<ControllerConfig>,
     pub tasker: Option<BoundTasker>,
     pub agent_clients: Vec<BoundAgentClient>,
-    pub agent_children: Vec<Child>,
+    pub(crate) agent_children: Vec<AgentChild>,
     /// 当前运行的任务 ID 列表（用于刷新后恢复状态）
     pub task_ids: Vec<i64>,
     /// 启动批次代数（用于识别 Agent 启动期间穿插的 stop/重启请求）
@@ -244,10 +245,7 @@ impl Drop for InstanceRuntime {
         self.agent_clients.clear();
 
         // 终止并回收所有 agent 子进程
-        for mut child in self.agent_children.drain(..) {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
+        self.agent_children.clear();
 
         if let Some(tasker) = self.tasker.take() {
             drop(tasker);
@@ -330,6 +328,7 @@ pub struct MaaState {
     pub instances: Mutex<HashMap<String, InstanceRuntime>>,
     /// 协调更新安装/重启与任务启动，避免在任务运行或启动窗口期触发自动重启
     pub(super) update_activity: Mutex<super::update::UpdateActivity>,
+    pub(crate) agent_processes: AgentProcessRegistry,
     /// 前置程序停止请求（用于中断等待退出）
     pub pre_action_stop_requests: Mutex<HashSet<String>>,
     /// Controller 连接池：相同配置的 Controller 复用同一个 MaaControllerHandle
@@ -355,17 +354,9 @@ impl MaaState {
     pub fn cleanup_all_agent_children(&self) {
         if let Ok(mut instances) = self.instances.lock() {
             for (id, instance) in instances.iter_mut() {
-                for mut child in instance.agent_children.drain(..) {
-                    log::info!("Killing agent child process for instance: {}", id);
-                    if let Err(e) = child.kill() {
-                        log::warn!(
-                            "Failed to kill agent child process for instance {}: {:?}",
-                            id,
-                            e
-                        );
-                    }
-                    // 回收子进程，避免 *nix 上产生僵尸进程
-                    let _ = child.wait();
+                if !instance.agent_children.is_empty() {
+                    log::info!("Killing agent child processes for instance: {}", id);
+                    instance.agent_children.clear();
                 }
             }
         }

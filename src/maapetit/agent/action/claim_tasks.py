@@ -8,10 +8,7 @@ Every coordinate, ROI, and template in this module is calibrated from real
 """
 from __future__ import annotations
 
-import ctypes
-from ctypes import wintypes
 import json
-import os
 from pathlib import Path
 import re
 import time as wall_time
@@ -20,7 +17,7 @@ import cv2
 import numpy as np
 from maa.custom_action import CustomAction
 
-from maapetit.agent.account_state import load_account_state, save_account_state
+from maapetit.agent.account_state import confirmed_game_uid, read_game_account, update_game_account
 from maapetit.agent.claim_assist import (
     ENCYCLOPEDIA_CAPSULE_ROI,
     ENCYCLOPEDIA_MILESTONE_BAR_ROI,
@@ -38,8 +35,9 @@ from maapetit.agent.claim_assist import (
 )
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.daily.runtime import RESOURCE, Runtime
+from maapetit.agent.navigation.controller import _WM_CHAR
 from maapetit.agent.registration import agent_action
-from maapetit.agent.task_control import task_time
+from maapetit.agent.task_control import active_session, task_time
 
 
 # Calibrated 1280x720 ROIs & fallback points.
@@ -120,10 +118,11 @@ REDEEM_GO_FALLBACK = (1084, 220)
 REDEEM_MODAL_TITLE_ROI = (480, 185, 320, 60)
 REDEEM_INLINE_ERR_ROI = (450, 248, 380, 62)
 REDEEM_INPUT_PT = (580, 322)
+REDEEM_INPUT_TEXT_ROI = (480, 305, 240, 34)
 REDEEM_CLEAR_PT = (737, 319)
-REDEEM_PASTE_PT = (793, 322)
 REDEEM_SUBMIT_ROI = (520, 410, 240, 85)
 REDEEM_SUBMIT_FALLBACK = (639, 449)
+REDEEM_RESULT_TITLE_ROI = (420, 180, 440, 70)
 REDEEM_RESULT_TEXT_ROI = (410, 250, 460, 150)
 REDEEM_CONFIRM_ROI = (520, 420, 240, 85)
 REDEEM_CONFIRM_FALLBACK = (639, 458)
@@ -806,117 +805,6 @@ class ClaimFootprintsAction(CustomAction):
         return True
 
 
-def _get_clipboard_text() -> str | None:
-    """Read current UTF-16LE text from the Windows clipboard if available."""
-    if os.name != "nt":
-        return None
-    CF_UNICODETEXT = 13
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-
-    user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
-    user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
-    user32.OpenClipboard.argtypes = [wintypes.HWND]
-    user32.OpenClipboard.restype = wintypes.BOOL
-    user32.GetClipboardData.argtypes = [wintypes.UINT]
-    user32.GetClipboardData.restype = wintypes.HANDLE
-    user32.CloseClipboard.argtypes = []
-    user32.CloseClipboard.restype = wintypes.BOOL
-
-    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
-    kernel32.GlobalLock.restype = ctypes.c_void_p
-    kernel32.GlobalSize.argtypes = [wintypes.HGLOBAL]
-    kernel32.GlobalSize.restype = ctypes.c_size_t
-    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
-    kernel32.GlobalUnlock.restype = wintypes.BOOL
-
-    if not user32.IsClipboardFormatAvailable(CF_UNICODETEXT):
-        return None
-    for _ in range(5):
-        if user32.OpenClipboard(None):
-            break
-        wall_time.sleep(0.05)
-    else:
-        return None
-
-    try:
-        hmem = user32.GetClipboardData(CF_UNICODETEXT)
-        if not hmem:
-            return None
-        byte_len = int(kernel32.GlobalSize(hmem))
-        if byte_len <= 0:
-            return None
-        ptr = kernel32.GlobalLock(hmem)
-        if not ptr:
-            return None
-        try:
-            raw = ctypes.wstring_at(ptr, byte_len // 2)
-            nul = raw.find("\0")
-            return raw[:nul] if nul >= 0 else raw
-        finally:
-            kernel32.GlobalUnlock(hmem)
-    finally:
-        user32.CloseClipboard()
-
-
-def _set_clipboard_text(text: str) -> bool:
-    """Write UTF-16LE text to the Windows clipboard for IME-safe one-click pasting."""
-    if os.name != "nt":
-        return False
-    CF_UNICODETEXT = 13
-    GMEM_MOVEABLE = 0x0002
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-
-    user32.OpenClipboard.argtypes = [wintypes.HWND]
-    user32.OpenClipboard.restype = wintypes.BOOL
-    user32.EmptyClipboard.argtypes = []
-    user32.EmptyClipboard.restype = wintypes.BOOL
-    user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
-    user32.SetClipboardData.restype = wintypes.HANDLE
-    user32.CloseClipboard.argtypes = []
-    user32.CloseClipboard.restype = wintypes.BOOL
-
-    kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
-    kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
-    kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
-    kernel32.GlobalLock.restype = ctypes.c_void_p
-    kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
-    kernel32.GlobalUnlock.restype = wintypes.BOOL
-    kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
-    kernel32.GlobalFree.restype = wintypes.HGLOBAL
-
-    encoded = (text + "\0").encode("utf-16-le")
-    for _ in range(5):
-        if user32.OpenClipboard(None):
-            break
-        wall_time.sleep(0.05)
-    else:
-        return False
-
-    hmem = None
-    try:
-        user32.EmptyClipboard()
-        hmem = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
-        if not hmem:
-            return False
-        ptr = kernel32.GlobalLock(hmem)
-        if not ptr:
-            kernel32.GlobalFree(hmem)
-            return False
-        try:
-            ctypes.memmove(ptr, encoded, len(encoded))
-        finally:
-            kernel32.GlobalUnlock(hmem)
-        if not user32.SetClipboardData(CF_UNICODETEXT, hmem):
-            kernel32.GlobalFree(hmem)
-            return False
-        hmem = None  # Clipboard owns handle now
-        return True
-    finally:
-        user32.CloseClipboard()
-
-
 def _parse_redeem_codes(raw: str) -> list[str]:
     tokens = re.split(r"[\s,，;；|、]+", str(raw or "").strip())
     seen: set[str] = set()
@@ -944,32 +832,19 @@ def _load_builtin_redeem_codes() -> list[str]:
     return _parse_redeem_codes(" ".join(str(x) for x in raw if x))
 
 
-def _load_done_redeem_codes() -> set[str]:
-    state = load_account_state()
-    uid = str(state.get("current_uid") or "default")
-    bucket = state.get("accounts", {}).get(uid, {}) if isinstance(state.get("accounts"), dict) else {}
-    done = bucket.get("redeemed_codes", []) if isinstance(bucket, dict) else []
-    return {str(c).strip() for c in done if str(c).strip()}
+def _load_done_redeem_codes(uid: str | None) -> set[str]:
+    done = read_game_account(uid).get("redeemed_codes")
+    return {code.strip() for code in done if isinstance(code, str) and code.strip()} if isinstance(done, list) else set()
 
 
-def _mark_redeem_code_done(code: str) -> None:
-    state = load_account_state()
-    uid = str(state.get("current_uid") or "default")
-    accounts = state.setdefault("accounts", {})
-    if not isinstance(accounts, dict):
-        accounts = {}
-        state["accounts"] = accounts
-    bucket = accounts.setdefault(uid, {})
-    if not isinstance(bucket, dict):
-        bucket = {}
-        accounts[uid] = bucket
-    done = bucket.setdefault("redeemed_codes", [])
-    if not isinstance(done, list):
-        done = []
-        bucket["redeemed_codes"] = done
-    if code not in done:
-        done.append(code)
-    save_account_state(state)
+def _store_done_redeem_codes(uid: str, codes: list[str]) -> bool:
+    def store(account):
+        existing = account.get("redeemed_codes")
+        existing = existing if isinstance(existing, list) else []
+        account["redeemed_codes"] = list(dict.fromkeys(
+            [code for code in existing if isinstance(code, str)] + codes))
+
+    return update_game_account(uid, store)
 
 
 REDEEM_NON_TERMINAL_HINTS = (
@@ -1038,6 +913,42 @@ def _has_redeem_inline_error(frame: np.ndarray) -> bool:
     return int(cv2.countNonZero(cv2.bitwise_or(m1, m2))) >= 300
 
 
+def _enter_redeem_code(runtime: Runtime, code: str) -> bool:
+    if not code.isprintable() or runtime.stopped:
+        return False
+    if not runtime.click(*REDEEM_INPUT_PT, post_delay=0.25) or runtime.stopped:
+        return False
+
+    frame = runtime.capture()
+    if runtime.find_text(("请输入兑换码", "输入兑换码"), roi=REDEEM_MODAL_TITLE_ROI, frame=frame) is None:
+        return False
+    x, y, width, height = REDEEM_INPUT_TEXT_ROI
+    before = frame[y : y + height, x : x + width].astype(np.int16)
+
+    # Send UTF-16 to the connected game window only. Maa's text and OCR APIs
+    # can log their input/results, so don't send the code through either API.
+    window = runtime._foreground_input()
+    if not window._wake_background_window() or runtime.stopped:
+        return False
+    encoded = code.encode("utf-16-le")
+    for offset in range(0, len(encoded), 2):
+        if runtime.stopped:
+            return False
+        unit = int.from_bytes(encoded[offset : offset + 2], "little")
+        if not window._send_window_message(_WM_CHAR, unit, 1, "兑换码输入"):
+            return False
+        if not 0xD800 <= unit <= 0xDBFF:
+            runtime.sleep(0.05)
+
+    runtime.sleep(0.35)
+    if runtime.stopped:
+        return False
+    frame = runtime.capture()
+    after = frame[y : y + height, x : x + width].astype(np.int16)
+    # Require more changed pixels than a blinking caret can account for.
+    return bool(np.count_nonzero(np.max(np.abs(after - before), axis=2) >= 32) >= 90)
+
+
 def _wait_redeem_submit_ready(runtime: Runtime, timeout: float = 7.5) -> bool:
     """Wait until the 5-second cooldown `兑换(Ns)` finishes and the button reads plain `兑换`."""
     deadline = task_time.monotonic() + max(0.5, float(timeout))
@@ -1062,7 +973,8 @@ class RedeemCodesAction(CustomAction):
         params = parse_custom_param(argv.custom_action_param)
         use_builtin = bool(params.get("use_builtin", True))
         custom_codes = _parse_redeem_codes(str(params.get("codes") or ""))
-        done_codes = _load_done_redeem_codes()
+        uid = confirmed_game_uid(runtime) if use_builtin or custom_codes else None
+        done_codes = _load_done_redeem_codes(uid)
 
         codes: list[str] = []
         skipped_codes: set[str] = set()
@@ -1083,6 +995,7 @@ class RedeemCodesAction(CustomAction):
         skipped_total = len(skipped_codes)
         if not codes:
             if skipped_total > 0:
+                update_game_account(uid)
                 runtime.log(f"【兑换码兑换】共 {skipped_total} 个兑换码均已记录兑换过，无需重复兑换。")
             else:
                 runtime.log("未填写兑换码且未启用内置兑换码，已跳过。")
@@ -1092,6 +1005,8 @@ class RedeemCodesAction(CustomAction):
         acct_tpl = _load_bgr("ui/settings_account.png")
 
         skip_note = f"（已跳过 {skipped_total} 个已记录兑换码）" if skipped_total else ""
+        if uid is None:
+            runtime.log("当前画面未能确认游戏 UID，将尝试兑换所选代码，本次不按账号历史跳过或保存。")
         runtime.log(f"开始执行【兑换码兑换】（待提交 {len(codes)} 个{skip_note}）……")
 
         # 1. Navigate to 设置 -> 账号 (skip if redeem modal or account page is already open).
@@ -1122,26 +1037,11 @@ class RedeemCodesAction(CustomAction):
                     _finish_phone_subpage(runtime)
                     return False
 
-        # 2. Redeem each code sequentially using the built-in paste button (IME-safe!).
+        # 2. Redeem each code without touching the system clipboard.
+        submitted = 0
         succeeded = 0
+        completed_codes = []
         modal_open = in_modal
-        borrowed_clip_prior: str | None = None
-        borrowed_clip_code: str | None = None
-
-        def _restore_borrowed_clipboard() -> None:
-            nonlocal borrowed_clip_prior, borrowed_clip_code
-            if borrowed_clip_prior is None or borrowed_clip_code is None:
-                borrowed_clip_prior = None
-                borrowed_clip_code = None
-                return
-            try:
-                if borrowed_clip_prior != borrowed_clip_code and _get_clipboard_text() == borrowed_clip_code:
-                    _set_clipboard_text(borrowed_clip_prior)
-            except Exception:
-                pass
-            finally:
-                borrowed_clip_prior = None
-                borrowed_clip_code = None
 
         try:
             for idx, code in enumerate(codes, 1):
@@ -1161,39 +1061,50 @@ class RedeemCodesAction(CustomAction):
                         modal_open = True
                 else:
                     # Modal stayed open after an inline error: click input-box × clear button first.
-                    runtime.click(REDEEM_CLEAR_PT[0], REDEEM_CLEAR_PT[1], post_delay=0.25)
+                    if not runtime.click(*REDEEM_CLEAR_PT, post_delay=0.25):
+                        if runtime.stopped:
+                            return False
+                        runtime.log(f"第 {idx} 个兑换码未能清空输入框，未提交。")
+                        continue
 
-                prior_clip = _get_clipboard_text()
-                pasted = _set_clipboard_text(code)
-                if pasted:
-                    borrowed_clip_prior = prior_clip
-                    borrowed_clip_code = code
-                    runtime.click(REDEEM_PASTE_PT[0], REDEEM_PASTE_PT[1], post_delay=0.4)
-                    _restore_borrowed_clipboard()
-                else:
-                    runtime.click(REDEEM_INPUT_PT[0], REDEEM_INPUT_PT[1], post_delay=0.25)
-                    runtime.controller.post_input_text(code).wait()
-                    runtime.sleep(0.35)
+                if not _enter_redeem_code(runtime, code):
+                    if runtime.stopped:
+                        return False
+                    runtime.log(f"第 {idx} 个兑换码未确认输入，未提交。")
+                    continue
 
                 # Wait out the 5-second server cooldown `兑换(Ns)` if active before submitting.
-                _wait_redeem_submit_ready(runtime, timeout=7.5)
+                ready = _wait_redeem_submit_ready(runtime, timeout=7.5)
+                if runtime.stopped:
+                    return False
+                if not ready:
+                    runtime.log(f"第 {idx} 个兑换码的兑换按钮未就绪，未提交。")
+                    continue
 
                 # Click 兑换
                 if runtime.click_text("兑换", roi=REDEEM_SUBMIT_ROI, post_delay=0.6, exact=True) is None:
-                    runtime.click(REDEEM_SUBMIT_FALLBACK[0], REDEEM_SUBMIT_FALLBACK[1], post_delay=0.6)
+                    if runtime.stopped:
+                        return False
+                    if not runtime.click(*REDEEM_SUBMIT_FALLBACK, post_delay=0.6):
+                        runtime.log(f"第 {idx} 个兑换码未能点击兑换，未提交。")
+                        continue
+                submitted += 1
 
                 # Poll for either the 兑换提示 confirmation dialog (success) OR the inline red toast (already used / invalid).
                 outcome_deadline = task_time.monotonic() + 4.5
                 resolved = False
                 while not runtime.stopped and task_time.monotonic() < outcome_deadline:
                     res_frame = runtime.capture()
-                    if runtime.find_text(("兑换提示", "确认"), roi=(420, 180, 440, 340), frame=res_frame) is not None:
+                    if (
+                        runtime.find_text("兑换提示", roi=REDEEM_RESULT_TITLE_ROI, frame=res_frame) is not None
+                        or runtime.find_text("确认", roi=REDEEM_CONFIRM_ROI, frame=res_frame, exact=True) is not None
+                    ):
                         body_hits = runtime.ocr(roi=REDEEM_RESULT_TEXT_ROI, frame=res_frame)
                         msg_text = " ".join(h.text.strip() for h in body_hits if h.text.strip())
                         if "成功" in msg_text:
                             succeeded += 1
                         if _is_terminal_redeem_message(msg_text):
-                            _mark_redeem_code_done(code)
+                            completed_codes.append(code)
                         result = re.sub(re.escape(code), "<已遮盖>", msg_text, flags=re.IGNORECASE)
                         runtime.log(f"第 {idx} 个兑换码：{result or '已提交'}", detail=True)
                         if runtime.click_text("确认", roi=REDEEM_CONFIRM_ROI, post_delay=0.65, exact=True) is None:
@@ -1206,7 +1117,7 @@ class RedeemCodesAction(CustomAction):
                         err_hits = runtime.ocr(roi=REDEEM_INLINE_ERR_ROI, frame=res_frame)
                         msg_text = " ".join(h.text.strip() for h in err_hits if h.text.strip())
                         if _is_terminal_redeem_message(msg_text):
-                            _mark_redeem_code_done(code)
+                            completed_codes.append(code)
                         result = re.sub(re.escape(code), "<已遮盖>", msg_text, flags=re.IGNORECASE)
                         runtime.log(f"第 {idx} 个兑换码：{result or '内联提示失败'}", detail=True)
                         resolved = True
@@ -1217,14 +1128,26 @@ class RedeemCodesAction(CustomAction):
                 if not resolved:
                     runtime.log(f"第 {idx} 个兑换码未检测到结果提示，继续下一个。", detail=True)
         finally:
-            _restore_borrowed_clipboard()
+            session = active_session()
+            if session is not None:
+                # Input may still be visible on cancellation. Keep it out of
+                # the task's fallback failure screenshot.
+                session.evidence.release_frame()
 
         # Close redeem modal if it remained open after the last inline error.
+        if runtime.stopped:
+            return False
         if modal_open:
             runtime.click(REDEEM_MODAL_CLOSE_PT[0], REDEEM_MODAL_CLOSE_PT[1], post_delay=0.5)
 
         _finish_phone_subpage(runtime)
-        runtime.log(f"【兑换码兑换】完成：共提交 {len(codes)} 个，成功 {succeeded} 个（奖励请前往飞件箱领取）。")
+        if uid is not None and completed_codes and confirmed_game_uid(runtime) == uid:
+            if not _store_done_redeem_codes(uid, completed_codes):
+                runtime.log("该账号的兑换记录未能保存。", detail=True)
+        if submitted == 0:
+            runtime.log("【兑换码兑换】未能确认并提交任何兑换码。")
+            return False
+        runtime.log(f"【兑换码兑换】完成：共提交 {submitted} 个，成功 {succeeded} 个（奖励请前往飞件箱领取）。")
         return True
 
 

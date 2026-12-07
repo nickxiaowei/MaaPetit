@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { ArrowRight, Check, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import clsx from 'clsx';
 import { useAppStore } from '@/stores/appStore';
+import type { TaskItem } from '@/types/interface';
+import { isTaskAvailable } from '@/utils/developerTasks';
 import { ModalPortal, useModalFocusTrap } from '@/components/ui/Modal';
 
 /** Raise this and the copy in App.tsx when the notice changes materially. */
@@ -13,7 +15,7 @@ const TASK_GROUPS = [
     id: 'daily',
     titleKey: 'firstRun.groupDailyTitle',
     detailKey: 'firstRun.groupDailyDetail',
-    tasks: ['daily_routine'],
+    tasks: ['claim_mail', 'claim_events', 'claim_footprints', 'claim_encyclopedia'],
   },
   {
     id: 'market',
@@ -45,6 +47,8 @@ function Toggle({ checked, onChange, title, detail }: {
 export function FirstRunSetup() {
   const { t } = useTranslation();
   const newUser = useAppStore((state) => !state.onboardingCompleted);
+  const projectInterface = useAppStore((state) => state.projectInterface);
+  const devMode = useAppStore((state) => state.devMode);
   const setSetupVersion = useAppStore((state) => state.setSetupVersion);
   const panelRef = useRef<HTMLDivElement>(null);
   const [step, setStep] = useState(0);
@@ -52,13 +56,35 @@ export function FirstRunSetup() {
   const [groups, setGroups] = useState<Record<string, boolean>>({ daily: true, market: false, fishing: false });
   useModalFocusTrap({ containerRef: panelRef, onEscape: () => {} });
 
+  const availableGroups = TASK_GROUPS.map((group) => ({
+    ...group,
+    tasks: group.tasks
+      .map((name) => projectInterface?.task.find((task) => task.name === name))
+      .filter((task): task is TaskItem => Boolean(task && isTaskAvailable(task, devMode))),
+  })).filter((group) => group.tasks.length > 0);
+
   const finish = () => {
     const state = useAppStore.getState();
     if (newUser) {
-      const instance = state.instances.find((item) => item.id === state.activeInstanceId) ?? state.instances[0];
-      for (const task of instance?.selectedTasks ?? []) {
-        const group = TASK_GROUPS.find((item) => (item.tasks as readonly string[]).includes(task.taskName));
-        if (group && task.enabled !== groups[group.id]) state.toggleTaskEnabled(instance.id, task.id);
+      const fallback = state.getActiveInstance() ?? state.instances[0];
+      let selectedInstanceId: string | undefined;
+      for (const group of availableGroups) {
+        const taskNames = new Set(group.tasks.map((task) => task.name));
+        const instance = state.instances.find((item) => item.selectedTasks.some((task) => taskNames.has(task.taskName))) ?? fallback;
+        if (!instance) continue;
+        const enabled = groups[group.id];
+        for (const definition of group.tasks) {
+          const existing = instance.selectedTasks.filter((task) => task.taskName === definition.name);
+          if (!existing.length && enabled) state.addTaskToInstance(instance.id, definition);
+          for (const task of existing) {
+            if (task.runOnce) state.setTaskRunOnce(instance.id, task.id, false);
+            if (task.enabled !== enabled) state.toggleTaskEnabled(instance.id, task.id);
+          }
+        }
+        if (enabled) selectedInstanceId ??= instance.id;
+      }
+      if (selectedInstanceId && !state.getActiveInstance()?.selectedTasks.some((task) => task.enabled)) {
+        state.setActiveInstance(selectedInstanceId);
       }
     }
     setSetupVersion(SETUP_VERSION);
@@ -83,7 +109,7 @@ export function FirstRunSetup() {
 
   const goals = <div className="space-y-2">
     <p className="text-sm text-text-secondary">{t('firstRun.goalsPrompt')}</p>
-    {TASK_GROUPS.map((group) => <Toggle key={group.id} checked={groups[group.id]} title={t(group.titleKey)} detail={t(group.detailKey)}
+    {availableGroups.map((group) => <Toggle key={group.id} checked={groups[group.id]} title={t(group.titleKey)} detail={t(group.detailKey)}
       onChange={(value) => setGroups((current) => ({ ...current, [group.id]: value }))} />)}
   </div>;
 

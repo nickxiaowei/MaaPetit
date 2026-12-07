@@ -26,7 +26,9 @@ export function subscribeBackendEvent<T>(
   let unlisten: (() => void) | null = null;
   void (async () => {
     try {
-      const dispose = await listen<T>(tauriEvent, (event) => onTauriEvent(event.payload));
+      const dispose = await listen<T>(tauriEvent, (event) => {
+        if (!cancelled) onTauriEvent(event.payload);
+      });
       if (cancelled) {
         dispose();
         return;

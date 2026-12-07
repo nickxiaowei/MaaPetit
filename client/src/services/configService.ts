@@ -1,7 +1,7 @@
 import type { MxuConfig } from '@/types/config';
 import { defaultConfig, isValidMxuConfig } from '@/types/config';
 import { loggers } from '@/utils/logger';
-import { parseJsonc, parseJsoncStrict } from '@/utils/jsonc';
+import { parseJsoncStrict } from '@/utils/jsonc';
 import { joinPath, isTauri, getCacheDir } from '@/utils/paths';
 import { apiGet, apiPut } from '@/utils/backendApi';
 
@@ -49,13 +49,13 @@ const BACKUP_KEEP_COUNT = 10;
  */
 const CREDENTIAL_BACKUP_KEYS = new Set([
   'cdk',
-  'cdkEncrypted',
-  'cdkLast4',
-  'cdkConfigured',
-  'githubPat',
-  'githubPatEncrypted',
-  'githubPatLast4',
-  'githubPatConfigured',
+  'cdkencrypted',
+  'cdklast4',
+  'cdkconfigured',
+  'githubpat',
+  'githubpatencrypted',
+  'githubpatlast4',
+  'githubpatconfigured',
 ]);
 
 function stripCredentialFields(value: unknown): boolean {
@@ -71,7 +71,7 @@ function stripCredentialFields(value: unknown): boolean {
   let changed = false;
   const record = value as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    if (CREDENTIAL_BACKUP_KEYS.has(key)) {
+    if (CREDENTIAL_BACKUP_KEYS.has(key.replace(/[^a-z0-9]/gi, '').toLowerCase())) {
       delete record[key];
       changed = true;
     } else if (stripCredentialFields(record[key])) {
@@ -156,8 +156,8 @@ export function consumeConfigRecoveryNotice(): ConfigRecoveryNotice | null {
  * 判断读到的配置内容是否已损坏。
  *
  * 断电 / 蓝屏后 NTFS 会保留文件长度但把数据读成全 0（文件大小走 journal 落了盘，
- * 数据没落盘）。NUL 是合法 UTF-8，`readTextFile` 不会失败，`parseJsonc` 也只打警告，
- * 所以这种「等长全零」必须显式识别出来。
+ * 数据没落盘）。NUL 是合法 UTF-8，`readTextFile` 不会失败，
+ * 所以要显式识别这种「等长全零」。
  */
 function isCorruptContent(content: string): boolean {
   return content.replace(/[\0\s]/g, '') === '';
@@ -206,9 +206,7 @@ export async function loadConfig(basePath: string, projectName?: string): Promis
         if (isCorruptContent(content)) {
           log.error('配置文件已损坏：内容为空或全为 NUL 字节');
         } else {
-          // parseJsonc 解析失败时返回 undefined 而不抛异常，必须校验后再返回，
-          // 否则 undefined 会一路传到调用方访问 config.instances 时才炸。
-          const parsed = parseJsonc<MxuConfig>(content, configPath);
+          const parsed = parseJsoncStrict<MxuConfig>(content, configPath);
           if (isValidMxuConfig(parsed)) {
             log.info('配置加载成功');
             return parsed;
@@ -247,7 +245,7 @@ export async function loadConfig(basePath: string, projectName?: string): Promis
         const contentType = response.headers.get('content-type');
         if (contentType?.includes('application/json')) {
           const content = await response.text();
-          const config = parseJsonc<MxuConfig>(content, fetchPath);
+          const config = parseJsoncStrict<MxuConfig>(content, fetchPath);
           if (isValidMxuConfig(config)) {
             log.info('配置加载成功（浏览器环境静态文件）');
             return config;
@@ -322,7 +320,7 @@ async function saveConfigInternal(
   log.debug('保存配置, 路径:', configPath);
 
   try {
-    const { writeTextFile, mkdir, exists, readTextFile, rename, remove } =
+    const { mkdir, exists, readTextFile } =
       await import('@tauri-apps/plugin-fs');
 
     // 确保 config 目录存在
@@ -335,7 +333,8 @@ async function saveConfigInternal(
     if (config.instances.length === 0 && (await exists(configPath))) {
       try {
         const existingContent = await readTextFile(configPath);
-        const existingConfig = parseJsonc<Partial<MxuConfig>>(existingContent, configPath);
+        const existingConfig = parseJsoncStrict<Partial<MxuConfig>>(existingContent, configPath);
+        if (!existingConfig) return false;
         const existingInstances = Array.isArray(existingConfig.instances)
           ? existingConfig.instances
           : [];
@@ -545,7 +544,7 @@ async function rollingBackup(basePath: string, projectName?: string): Promise<vo
     const content = await readTextFile(configPath);
     if (
       isCorruptContent(content) ||
-      !isValidMxuConfig(parseJsonc<MxuConfig>(content, configPath))
+      !isValidMxuConfig(parseJsoncStrict<MxuConfig>(content, configPath))
     ) {
       log.warn('当前配置文件不可用，跳过滚动备份');
       return;
@@ -582,7 +581,7 @@ async function rollingBackup(basePath: string, projectName?: string): Promise<vo
  * 把最新那份备份也一起打成全零。
  */
 async function tryRecoverConfig(basePath: string, projectName?: string): Promise<MxuConfig | null> {
-  const { exists, readTextFile, writeTextFile, rename } = await import('@tauri-apps/plugin-fs');
+  const { exists, readTextFile, rename } = await import('@tauri-apps/plugin-fs');
   const configPath = getConfigPathSync(basePath, projectName);
 
   // 保留损坏文件，便于事后排查与提 issue
@@ -610,13 +609,22 @@ async function tryRecoverConfig(basePath: string, projectName?: string): Promise
         log.warn(`备份已损坏，尝试更早的一份: ${backup.name}`);
         continue;
       }
-      const parsed = parseJsonc<MxuConfig>(content, backup.path);
+      const parsed = parseJsoncStrict<MxuConfig>(content, backup.path);
       if (!isValidMxuConfig(parsed)) {
         log.warn(`备份结构无效，尝试更早的一份: ${backup.name}`);
         continue;
       }
 
-      await writeTextFile(configPath, content);
+      stripCredentialFields(parsed);
+      // A backup cannot establish the user's latest consent.
+      Object.assign(parsed.settings, {
+        telemetryConsentConfirmed: false,
+        helpImproveSoftware: false,
+        helpImproveRouteTelemetry: false,
+        helpImproveCoastalSamples: false,
+        helpImproveBlessingStats: false,
+      });
+      await writeConfigFile(configPath, parsed);
       _recoveryNotice = { kind: 'restored', backupTime: formatBackupDisplayTime(backup.time) };
       log.info(`配置已从备份恢复: ${backup.name}`);
       return parsed;

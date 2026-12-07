@@ -1545,9 +1545,8 @@ export default {
     disclaimerRisk: '使用风险由你自行承担。',
     acceptNotice: '我已知晓本软件完全免费开源及上述使用风险，继续使用',
     goalsPrompt: '选择想让 MaaPetit 处理的内容，之后也可以随时在任务列表中增减或调整。',
-    groupDailyTitle: '日常一条龙（T0 + T1）',
-    groupDailyDetail:
-      '每日 06:00 刷新：月卡、活动签到、免费转盘券、守耕稻草人、星订单、格连菜市、星空街市、小街角、飞件箱与络米足迹领奖',
+    groupDailyTitle: '日常奖励领取',
+    groupDailyDetail: '领取邮件、活动、络米足迹与万象收藏奖励',
     groupMarketTitle: '格连菜市独立查价',
     groupMarketDetail: '每日 12:00 / 20:00 菜价刷新后可单独运行，按涨价阈值自动出货',
     groupFishingTitle: '定点自动钓鱼',

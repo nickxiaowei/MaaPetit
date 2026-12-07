@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use tauri::ipc::{Channel, JavaScriptChannelId};
 use tauri::{Emitter, State};
 
 use super::app_config::AppConfigState;
@@ -53,6 +54,22 @@ impl std::fmt::Display for GitHubFetchError {
             GitHubFetchError::Network { message } => write!(f, "{message}"),
             GitHubFetchError::InvalidResponse { message } => write!(f, "{message}"),
             GitHubFetchError::AllSourcesFailed { message } => write!(f, "{message}"),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct DownloadProgressReporter {
+    app: tauri::AppHandle,
+    channel: Option<Channel<DownloadProgressEvent>>,
+}
+
+impl DownloadProgressReporter {
+    fn send(&self, progress: DownloadProgressEvent) {
+        if let Some(channel) = &self.channel {
+            let _ = channel.send(progress);
+        } else {
+            let _ = self.app.emit("download-progress", progress);
         }
     }
 }
@@ -918,6 +935,7 @@ pub(crate) async fn get_github_release_by_version_with_pat(
 #[tauri::command]
 pub async fn download_file(
     app: tauri::AppHandle,
+    webview: tauri::Webview,
     url: String,
     save_path: String,
     total_size: Option<u64>,
@@ -925,7 +943,12 @@ pub async fn download_file(
     expected_sha256: Option<String>,
     custom_mirrors: Option<Vec<String>>,
     custom_mirrors_only: Option<bool>,
+    on_progress: Option<JavaScriptChannelId>,
 ) -> Result<DownloadResult, String> {
+    let progress = DownloadProgressReporter {
+        app,
+        channel: on_progress.map(|id| id.channel_on(webview)),
+    };
     let session_id = CURRENT_DOWNLOAD_SESSION.fetch_add(1, Ordering::SeqCst) + 1;
     DOWNLOAD_CANCELLED.store(false, Ordering::SeqCst);
     let official_asset = update_mirrors::release_asset(&url);
@@ -1074,17 +1097,14 @@ pub async fn download_file(
             .is_some_and(|asset| asset.size > 1024 * 1024)
         && probe_count > 1
     {
-        let _ = app.emit(
-            "download-progress",
-            DownloadProgressEvent {
-                session_id,
-                source_name: "正在选择下载线路".into(),
-                downloaded_size: 0,
-                total_size: expected.as_ref().map_or(0, |asset| asset.size),
-                speed: 0,
-                progress: 0.0,
-            },
-        );
+        progress.send(DownloadProgressEvent {
+            session_id,
+            source_name: "正在选择下载线路".into(),
+            downloaded_size: 0,
+            total_size: expected.as_ref().map_or(0, |asset| asset.size),
+            speed: 0,
+            progress: 0.0,
+        });
         tokio::select! {
             _ = download_cancelled(session_id) => return Err("下载已取消".into()),
             _ = rank_download_sources(
@@ -1108,7 +1128,7 @@ pub async fn download_file(
             candidates.len()
         );
         let result = download_file_attempt(
-            app.clone(),
+            progress.clone(),
             source.clone(),
             name.clone(),
             save_path.clone(),
@@ -1257,7 +1277,7 @@ async fn download_cancelled(session_id: u64) {
 }
 
 async fn download_file_attempt(
-    app: tauri::AppHandle,
+    progress_reporter: DownloadProgressReporter,
     url: String,
     source_name: String,
     save_path: String,
@@ -1383,11 +1403,11 @@ async fn download_file_attempt(
     let downloaded_for_emitter = downloaded_shared.clone();
 
     // 启动独立任务定期上报进度，避免在下载循环中因 emit 阻塞导致”卡卡停停”
-    let app_for_emitter = app.clone();
+    let periodic_progress = progress_reporter.clone();
     let source_for_emitter = source_name.clone();
     let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
     let progress_guard = ProgressEmitterGuard(Some(stop_tx));
-    tokio::spawn(async move {
+    let progress_task = tokio::spawn(async move {
         let mut last_downloaded = 0u64;
         let mut last_instant = tokio::time::Instant::now();
         let mut smoothed_speed: f64 = 0.0;
@@ -1424,17 +1444,14 @@ async fn download_file_attempt(
                         0.0
                     };
 
-                    let _ = app_for_emitter.emit(
-                        "download-progress",
-                        DownloadProgressEvent {
-                            session_id,
-                            source_name: source_for_emitter.clone(),
-                            downloaded_size: downloaded,
-                            total_size: total,
-                            speed: smoothed_speed as u64,
-                            progress,
-                        },
-                    );
+                    periodic_progress.send(DownloadProgressEvent {
+                        session_id,
+                        source_name: source_for_emitter.clone(),
+                        downloaded_size: downloaded,
+                        total_size: total,
+                        speed: smoothed_speed as u64,
+                        progress,
+                    });
 
                     last_downloaded = downloaded;
                     last_instant = now;
@@ -1572,19 +1589,6 @@ async fn download_file_attempt(
         return Err("下载已取消".into());
     }
 
-    // 发送最终进度
-    let _ = app.emit(
-        "download-progress",
-        DownloadProgressEvent {
-            session_id,
-            source_name,
-            downloaded_size: downloaded,
-            total_size: if total > 0 { total } else { downloaded },
-            speed: 0,
-            progress: 100.0,
-        },
-    );
-
     // 将可能存在的旧文件移动到 old 文件夹
     if actual_save_path_obj.exists() {
         let _ = move_to_old_folder(actual_save_path_obj);
@@ -1601,8 +1605,17 @@ async fn download_file_attempt(
         downloaded, actual_save_path, session_id
     );
 
-    // 显式 drop progress_guard 以停止进度上报任务
+    // Stop periodic updates before reporting that the destination is ready.
     drop(progress_guard);
+    let _ = progress_task.await;
+    progress_reporter.send(DownloadProgressEvent {
+        session_id,
+        source_name,
+        downloaded_size: downloaded,
+        total_size: if total > 0 { total } else { downloaded },
+        speed: 0,
+        progress: 100.0,
+    });
 
     Ok(DownloadResult {
         session_id,

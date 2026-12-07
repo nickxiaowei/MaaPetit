@@ -79,7 +79,7 @@ pub fn handle_task_callback(
         None => return,
     };
 
-    let all_done = {
+    let (all_done, started_selected_task_id) = {
         let mut instances = match maa_state.instances.lock() {
             Ok(g) => g,
             Err(_) => return,
@@ -95,10 +95,11 @@ pub fn handle_task_callback(
             if let Some(idx) = state.pending_task_ids.iter().position(|&id| id == task_id) {
                 state.current_task_index = idx;
             }
-            if let Some(selected_id) = state.mappings.get(&task_id).cloned() {
-                state.statuses.insert(selected_id, "running".to_string());
+            let selected_id = state.mappings.get(&task_id).cloned();
+            if let Some(id) = &selected_id {
+                state.statuses.insert(id.clone(), "running".to_string());
             }
-            false // 未完成
+            (false, selected_id)
         } else {
             // 任务成功或失败
             let status_str = if is_succeeded { "succeeded" } else { "failed" };
@@ -123,9 +124,19 @@ pub fn handle_task_callback(
                 instance.task_ids.clear();
             }
 
-            all_completed
+            (all_completed, None)
         }
     }; // 锁在此处释放
+
+    if let Some(selected_task_id) = started_selected_task_id {
+        let payload = serde_json::json!({
+            "instance_id": instance_id,
+            "selected_task_id": selected_task_id,
+        });
+        if let Err(error) = app.emit("selected-task-started", payload) {
+            log::warn!("Failed to emit selected-task-started: {error}");
+        }
+    }
 
     // 遥测埋点（锁外调用，仅操作 telemetry 内部的 RUNS 锁）
     if is_started {

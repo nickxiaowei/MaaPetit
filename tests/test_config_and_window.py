@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import re
+import tempfile
 import unittest
 
 from maapetit.agent import game_keys
+from maapetit.agent.client_config import mxu_config
 import publish_release
 from maapetit.agent import start_game
 
@@ -14,6 +16,33 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestConfigAndWindowConsistency(unittest.TestCase):
+    def test_agent_config_loads_jsonc_without_changing_strings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "config").mkdir()
+            path = root / "config" / "mxu-MaaPetit.json"
+            path.write_text(
+                r'''{// comment
+                "settings": {
+                    "path": "D:\\games\\Petit Planet",
+                    "url": "https://example.org//a",
+                    "text": "escaped \" /* literal */",
+                },
+                "instances": [/* comment */ {},],
+                }''',
+                encoding="utf-8-sig",
+            )
+            config = mxu_config(root)
+            self.assertEqual(config["instances"], [{}])
+            self.assertEqual(config["settings"]["path"], r"D:\games\Petit Planet")
+            self.assertEqual(config["settings"]["url"], "https://example.org//a")
+            self.assertEqual(config["settings"]["text"], 'escaped " /* literal */')
+
+            for invalid in ("[1/* comment */2]", "[,]", "[1,,]", "{}/*"):
+                path.write_text(invalid, encoding="utf-8")
+                with self.subTest(invalid=invalid), self.assertRaises(json.JSONDecodeError):
+                    mxu_config(root)
+
     def test_interface_imports_and_presets_valid(self) -> None:
         interface = json.loads((ROOT / "interface.json").read_text(encoding="utf-8"))
         all_tasks: set[str] = set()

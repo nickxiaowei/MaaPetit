@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
 import clsx from 'clsx';
 import { toast } from 'sonner';
 import {
@@ -17,6 +16,7 @@ import {
 import { useAppStore } from '@/stores/appStore';
 import { useExplorationStore } from '@/services/explorationService';
 import { apiGet, apiPost } from '@/utils/backendApi';
+import { subscribeBackendEvent } from '@/utils/backendEvent';
 import { isTauri } from '@/utils/paths';
 import {
   calcCatchesPerHour,
@@ -96,14 +96,11 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     void loadStats();
-    if (!isTauri()) return;
-    let dispose: (() => void) | undefined;
-    void listen('fishing-stats-changed', () => {
-      void loadStats(true);
-    }).then((fn) => {
-      dispose = fn;
-    });
-    return () => dispose?.();
+    return subscribeBackendEvent(
+      'fishing-stats-changed',
+      () => void loadStats(true),
+      () => () => {},
+    );
   }, [loadStats]);
 
   // 钓鱼任务或常驻辅助运行中时每 5 秒轻量刷新一次，实时展示最新渔获

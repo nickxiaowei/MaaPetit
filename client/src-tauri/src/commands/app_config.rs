@@ -127,7 +127,7 @@ impl AppConfigState {
                     if is_corrupt_content(&content) {
                         log::error!("AppConfigState: config is corrupt (empty or all-NUL bytes)");
                     } else {
-                        match serde_json::from_str::<serde_json::Value>(&content) {
+                        match parse_jsonc(&content) {
                             Ok(config) if is_valid_mxu_config(&config) => {
                                 log::info!("AppConfigState: config loaded from {:?}", config_path);
                                 *self.config.lock().unwrap() = config;
@@ -210,7 +210,7 @@ impl AppConfigState {
                 continue;
             }
 
-            let parsed = match serde_json::from_str::<serde_json::Value>(&content) {
+            let mut parsed = match parse_jsonc(&content) {
                 Ok(v) if is_valid_mxu_config(&v) => v,
                 _ => {
                     log::warn!(
@@ -221,8 +221,24 @@ impl AppConfigState {
                 }
             };
 
+            super::credential::strip_credential_fields(&mut parsed);
+            if let Some(settings) = parsed["settings"].as_object_mut() {
+                // Consent in a backup may predate the user's decision to opt out.
+                for key in [
+                    "telemetryConsentConfirmed",
+                    "helpImproveSoftware",
+                    "helpImproveRouteTelemetry",
+                    "helpImproveCoastalSamples",
+                    "helpImproveBlessingStats",
+                ] {
+                    settings.insert(key.to_owned(), false.into());
+                }
+            }
             // 写回磁盘，让随后读盘的前端直接拿到好文件；写失败也仍然可以用内存里这份
-            if let Err(e) = atomic_write_config(config_path, &content) {
+            let restored = serde_json::to_string_pretty(&parsed)
+                .map_err(|e| e.to_string())
+                .and_then(|content| atomic_write_config(config_path, &content));
+            if let Err(e) = restored {
                 log::error!("AppConfigState: failed to restore config to disk: {}", e);
             }
 
@@ -278,7 +294,7 @@ impl AppConfigState {
         };
 
         let usable = !is_corrupt_content(&content)
-            && serde_json::from_str::<serde_json::Value>(&content)
+            && parse_jsonc(&content)
                 .map(|v| is_valid_mxu_config(&v))
                 .unwrap_or(false);
         if !usable {
@@ -335,7 +351,7 @@ impl AppConfigState {
 
         if new_instances_empty && config_path.exists() {
             if let Ok(existing_content) = std::fs::read_to_string(&config_path) {
-                if let Ok(existing) = serde_json::from_str::<serde_json::Value>(&existing_content) {
+                if let Ok(existing) = parse_jsonc(&existing_content) {
                     let existing_non_empty = existing
                         .get("instances")
                         .and_then(|v| v.as_array())
@@ -510,22 +526,16 @@ fn write_backup(
         make_backup_prefix(config_filename),
         Local::now().format(BACKUP_TIMESTAMP_FORMAT)
     );
-    std::fs::write(dir.join(&name), sanitize_backup_content(content))?;
+    let sanitized = sanitize_backup_content(content).map_err(std::io::Error::other)?;
+    super::utils::write_atomic(&dir.join(&name), sanitized)?;
     Ok(name)
 }
 
-/// 备份脱敏：解析失败时原样返回（调用方已有有效性校验，正常不会走到这里）。
-fn sanitize_backup_content(content: &str) -> String {
-    match serde_json::from_str::<serde_json::Value>(content) {
-        Ok(mut value) => {
-            if super::credential::strip_credential_fields(&mut value) > 0 {
-                serde_json::to_string_pretty(&value).unwrap_or_else(|_| content.to_string())
-            } else {
-                content.to_string()
-            }
-        }
-        Err(_) => content.to_string(),
-    }
+/// 按 JSONC 读取备份，脱敏后生成普通 JSON，移除可能包含凭据的注释。
+fn sanitize_backup_content(content: &str) -> Result<String, serde_json::Error> {
+    let mut value = parse_jsonc(content)?;
+    super::credential::strip_credential_fields(&mut value);
+    serde_json::to_string_pretty(&value)
 }
 
 /// 按份数裁剪备份池，只保留最近 `BACKUP_KEEP_COUNT` 份
@@ -723,18 +733,20 @@ fn normalize_external_task(value: Option<&serde_json::Value>) -> Vec<serde_json:
     }
 }
 
-/// 解析 JSONC（带注释的 JSON），去除 `//` 和 `/* */` 注释后用 serde_json 解析
+/// 解析与客户端一致的 JSONC（注释、尾逗号和 UTF-8 BOM）。
 pub fn parse_jsonc(content: &str) -> Result<serde_json::Value, serde_json::Error> {
-    let stripped = strip_jsonc_comments(content);
+    let content = content.strip_prefix('\u{feff}').unwrap_or(content);
+    let stripped = normalize_jsonc(content)?;
     serde_json::from_str(&stripped)
 }
 
-/// 去除 JSONC 中的注释，保留字符串内的斜杠字符
-fn strip_jsonc_comments(content: &str) -> String {
+fn normalize_jsonc(content: &str) -> Result<String, serde_json::Error> {
     let mut result = String::with_capacity(content.len());
     let mut chars = content.chars().peekable();
     let mut in_string = false;
     let mut escape_next = false;
+    let mut previous_token = None;
+    let mut trailing_comma = None;
 
     while let Some(ch) = chars.next() {
         if escape_next {
@@ -762,37 +774,123 @@ fn strip_jsonc_comments(content: &str) -> String {
             '"' => {
                 result.push(ch);
                 in_string = true;
+                previous_token = Some(ch);
+                trailing_comma = None;
             }
             '/' => match chars.peek() {
                 Some('/') => {
-                    chars.next(); // consume second '/'
+                    chars.next();
+                    result.push(' ');
                     for c in chars.by_ref() {
-                        if c == '\n' {
-                            result.push('\n');
+                        if matches!(c, '\n' | '\r') {
+                            result.push(c);
                             break;
                         }
                     }
                 }
                 Some('*') => {
-                    chars.next(); // consume '*'
+                    chars.next();
+                    result.push(' ');
                     loop {
                         match chars.next() {
                             Some('*') if chars.peek() == Some(&'/') => {
                                 chars.next(); // consume '/'
                                 break;
                             }
-                            None => break,
+                            Some(c @ ('\n' | '\r')) => result.push(c),
+                            None => return Err(serde::de::Error::custom("unterminated JSONC comment")),
                             _ => {}
                         }
                     }
                 }
-                _ => result.push(ch),
+                _ => {
+                    result.push(ch);
+                    previous_token = Some(ch);
+                    trailing_comma = None;
+                }
             },
-            _ => result.push(ch),
+            ' ' | '\t' | '\r' | '\n' => result.push(ch),
+            _ => {
+                if let Some(index) = trailing_comma.take() {
+                    if matches!(ch, ']' | '}') {
+                        result.replace_range(index..index + 1, " ");
+                    }
+                }
+                if ch == ','
+                    && previous_token.is_some_and(|c| !matches!(c, '[' | '{' | ':' | ','))
+                {
+                    trailing_comma = Some(result.len());
+                }
+                previous_token = Some(ch);
+                result.push(ch);
+            }
         }
     }
 
-    result
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn supports_jsonc_without_merging_tokens() {
+        let content = "\u{feff}{// CR comment\r\"url\":\"https://example.org/a//b\", \
+                       \"items\":[\"escaped \\\" /* literal */\", /* comment */],}";
+        let parsed = parse_jsonc(content).unwrap();
+        assert_eq!(parsed["url"], "https://example.org/a//b");
+        assert_eq!(parsed["items"][0], "escaped \" /* literal */");
+        for invalid in ["[1/* comment */2]", "[,]", "[1,,]", "{}/*"] {
+            assert!(parse_jsonc(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn loads_live_jsonc_and_does_not_restore_consent_or_credentials_from_backup() {
+        let id = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        let data = std::env::temp_dir().join(format!("maapetit-config-{id}"));
+        let config_dir = data.join("config");
+        let config = config_dir.join("mxu.json");
+        std::fs::create_dir_all(&config_dir).unwrap();
+        std::fs::create_dir_all(backup_dir(&data)).unwrap();
+        let backup = r#"{
+            "version":"1.0","instances":[{"id":"backup"}],
+            "settings":{"theme":"dark","mirrorChyan":{"cdk":"old-cdk","githubPat":"old-token",},
+                        "telemetryConsentConfirmed":true,
+                        "helpImproveSoftware":true,"helpImproveRouteTelemetry":true,
+                        "helpImproveCoastalSamples":true,"helpImproveBlessingStats":true,}
+        }"#;
+        let live = r#"{"version":"1.0","instances":[{"id":"live"}],"settings":{/* keep */},}"#;
+        std::fs::write(&config, live).unwrap();
+        std::fs::write(backup_dir(&data).join("mxu-20260101-120000.json"), backup).unwrap();
+        let state = AppConfigState::default();
+
+        state.load_config(&data);
+        assert_eq!(state.config.lock().unwrap()["instances"][0]["id"], "live");
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), live);
+        assert!(state.recovery_notice.lock().unwrap().is_none());
+
+        std::fs::write(&config, "broken").unwrap();
+        state.load_config(&data);
+        let recovered = state.config.lock().unwrap();
+        assert_eq!(recovered["instances"][0]["id"], "backup");
+        assert_eq!(recovered["settings"]["theme"], "dark");
+        assert_eq!(recovered["settings"]["mirrorChyan"], serde_json::json!({}));
+        for key in [
+            "telemetryConsentConfirmed",
+            "helpImproveSoftware",
+            "helpImproveRouteTelemetry",
+            "helpImproveCoastalSamples",
+            "helpImproveBlessingStats",
+        ] {
+            assert_eq!(recovered["settings"][key].as_bool(), Some(false), "{key}");
+        }
+        assert_eq!(*recovered, serde_json::from_str::<serde_json::Value>(
+            &std::fs::read_to_string(&config).unwrap()
+        ).unwrap());
+        std::fs::remove_dir_all(data).unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -802,6 +900,7 @@ mod backup_sanitize_tests {
     #[test]
     fn backup_sanitize_removes_all_credential_fields() {
         let content = r#"{
+          // comment containing a pasted CDK
           "settings": {
             "mirrorChyan": {
               "channel": "beta",
@@ -812,13 +911,14 @@ mod backup_sanitize_tests {
               "githubPat": "ghp_secret",
               "githubPatEncrypted": "pat-cipher",
               "githubPatLast4": "7890",
-              "githubPatConfigured": true
+              "githubPatConfigured": true,
             },
             "proxy": { "url": "http://127.0.0.1:7897" }
           }
         }"#;
 
-        let sanitized = sanitize_backup_content(content);
+        let sanitized = sanitize_backup_content(content).unwrap();
+        assert!(!sanitized.contains("pasted CDK"));
         assert!(!sanitized.contains("cdk-secret"));
         assert!(!sanitized.contains("cdk-cipher"));
         assert!(!sanitized.contains("1234"));
@@ -830,7 +930,7 @@ mod backup_sanitize_tests {
     }
 
     #[test]
-    fn backup_sanitize_keeps_unparsable_content() {
-        assert_eq!(sanitize_backup_content("not json"), "not json");
+    fn backup_sanitize_rejects_unparsable_content() {
+        assert!(sanitize_backup_content("not json").is_err());
     }
 }

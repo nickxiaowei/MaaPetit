@@ -1581,9 +1581,8 @@ export default {
     acceptNotice: 'I understand MaaPetit is completely free and open-source and accept the notice above',
     goalsPrompt:
       'Choose what you want MaaPetit to handle. You can add, remove, or adjust tasks anytime later.',
-    groupDailyTitle: 'All-in-One Daily Routine (T0 + T1)',
-    groupDailyDetail:
-      "Resets daily at 06:00: Monthly Pass, Event Check-In, Free Wheel, Farm Scarecrow, Star Express, Glenn's Market, Galactic Bazaar, Little Corner, Mailbox & Loomi Footprints",
+    groupDailyTitle: 'Daily Reward Claims',
+    groupDailyDetail: 'Claim rewards from mail, events, Loomi Footprints, and the encyclopedia',
     groupMarketTitle: "Glenn's Market Price Check",
     groupMarketDetail:
       'Run separately after 12:00 / 20:00 price refreshes to auto-sell above your target ratio',

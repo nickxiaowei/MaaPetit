@@ -49,7 +49,7 @@
   "task.auto_navigate.label": "Auto-Navigate (Galactic Bazaar / Neighbors)",
   "task.auto_navigate.description": "Tracks a beacon on the map, automatically steers, sprints, jumps over obstacles, and climbs pier stairs to reach Elsasani (for Galactic Bazaar) or any specified Neighbor.",
   "task.redeem_codes.label": "Redeem Gift Codes",
-  "task.redeem_codes.description": "Navigates to Phone → Settings → Account → Redeem, batch-redeems codes using the paste button, and confirms popups automatically.",
+  "task.redeem_codes.description": "Navigates to Phone → Settings → Account → Redeem, enters and redeems codes directly, and confirms popups automatically.",
   "task.fishing_spot.label": "Spot Auto-Fishing",
   "task.fishing_spot.description": "Stand facing water with a rod equipped. Automatically casts, detects fish bites, reels in while releasing on red line tension to prevent snapping, dismisses new-catch popups, and repeats.",
   "task.fishing_coastal.label": "Coastal Patrol Auto-Fishing",

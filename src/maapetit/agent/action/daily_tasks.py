@@ -6,6 +6,7 @@ import re
 
 from maa.custom_action import CustomAction
 
+from maapetit.agent.account_state import confirmed_game_uid, update_game_account
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent.daily.catalog import PHONE_APPS, classify_daily_mission
 from maapetit.agent.daily.clock import (
@@ -37,6 +38,12 @@ def _selected_modules(params: dict) -> list[str]:
     return list(DEFAULT_MODULE_ORDER)
 
 
+def _record_verified_result(runtime, uid, module_id, status, summary, day_key):
+    if uid is not None and confirmed_game_uid(runtime) == uid:
+        if not record_module_result(module_id, status, summary, day_key=day_key, uid=uid):
+            runtime.log("账号进度未能保存，之后仍可重新执行该项。", detail=True)
+
+
 @agent_action("DailyRoutineAction", stop_on_failure=True)
 class DailyRoutineAction(CustomAction):
     def run(self, context, argv):
@@ -64,6 +71,7 @@ class DailyRoutineAction(CustomAction):
         skipped_count = 0
         warn_count = 0
         module_statuses: dict[str, str] = {}
+        identity_warning_logged = False
 
         try:
             for module_id in modules:
@@ -71,7 +79,12 @@ class DailyRoutineAction(CustomAction):
                     runtime.log("检测到停止请求，日常一条龙提前结束。")
                     return False
                 label, runner = MODULE_REGISTRY[module_id]
-                if skip_completed and is_module_completed_today(module_id, day_key):
+                uid = confirmed_game_uid(runtime)
+                if skip_completed and uid is None and not identity_warning_logged:
+                    runtime.log("当前画面未能确认游戏 UID，将执行所选项目，不按历史记录跳过。")
+                    identity_warning_logged = True
+                if skip_completed and is_module_completed_today(module_id, day_key, uid=uid):
+                    update_game_account(uid)
                     runtime.log(f"【{label}】今日（{day_key} 06:00 后）已完成，自动跳过。")
                     skipped_count += 1
                     module_statuses[module_id] = "skipped"
@@ -81,7 +94,7 @@ class DailyRoutineAction(CustomAction):
                 except Exception as error:
                     runtime.diagnostic(f"daily_{module_id}", str(error))
                     runtime.log(f"【{label}】执行异常：{error}，将继续下一项。")
-                    record_module_result(module_id, "failed", str(error), day_key=day_key)
+                    _record_verified_result(runtime, uid, module_id, "failed", str(error), day_key)
                     warn_count += 1
                     module_statuses[module_id] = "failed"
                     continue
@@ -89,7 +102,7 @@ class DailyRoutineAction(CustomAction):
                 module_statuses[module_id] = str(result.status)
                 if result.status == "done":
                     done_count += 1
-                    record_module_result(module_id, "done", result.summary, day_key=day_key)
+                    _record_verified_result(runtime, uid, module_id, "done", result.summary, day_key)
                 elif result.status == "skipped":
                     skipped_count += 1
                 else:
@@ -128,9 +141,10 @@ class DailyModuleAction(CustomAction):
         label, runner = MODULE_REGISTRY[module_id]
         day_key = server_day_key()
         runtime.log(f"开始单独执行日常模块：【{label}】（游戏日 {day_key}）……")
+        uid = confirmed_game_uid(runtime)
         result = runner(runtime, params)
         if result.status == "done":
-            record_module_result(module_id, "done", result.summary, day_key=day_key)
+            _record_verified_result(runtime, uid, module_id, "done", result.summary, day_key)
         runtime.log(f"【{result.label}】{result.summary}")
         return result.status in {"done", "skipped"}
 

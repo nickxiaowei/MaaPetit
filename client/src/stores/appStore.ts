@@ -982,13 +982,6 @@ export const useAppStore = create<AppState>()(
         ),
       })),
 
-    clearAllTaskRunOnce: (instanceId) =>
-      set((state) => ({
-        instances: mapInstanceTasks(state.instances, instanceId, (tasks) =>
-          tasks.map((t) => (t.runOnce ? { ...t, runOnce: false } : t)),
-        ),
-      })),
-
     toggleTaskExpanded: (instanceId, taskId) =>
       set((state) => ({
         instances: mapTask(state.instances, instanceId, taskId, (t) => ({
