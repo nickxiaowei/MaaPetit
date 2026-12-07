@@ -45,7 +45,10 @@ import {
   resolveUpdateCompletion,
   getPendingUpdateInfo,
   clearPendingUpdateInfo,
+  discardSavedUpdateState,
+  FORK_BUILD_GUIDE_URL,
   isDebugVersion,
+  PROJECT_UPDATES_ENABLED,
 } from '@/services/updateService';
 import {
   checkForSilentUpdate,
@@ -133,7 +136,7 @@ const LazyAutoWelcomeDialog = lazy(async () => {
   return { default: module.AutoWelcomeDialog };
 });
 
-const LazyInstallConfirmModal = lazy(async () => {
+const LazyInstallConfirmModal = /* @__PURE__ */ lazy(async () => {
   const module = await import('@/components/InstallConfirmModal');
   return { default: module.InstallConfirmModal };
 });
@@ -445,7 +448,8 @@ function App() {
   const [updateStartupReady, setUpdateStartupReady] = useState(false);
   useEffect(() => {
     if (
-      !updateStartupReady
+      !PROJECT_UPDATES_ENABLED
+      || !updateStartupReady
       || loadingState !== 'success'
       || !isTauri()
       || import.meta.env.DEV
@@ -661,10 +665,11 @@ function App() {
         const appName = result.interface.name;
         const appVersion = result.interface.version ?? '0.0.0';
         const channel = config.settings.mirrorChyan?.channel ?? 'production';
+        const telemetryConsent = config.settings.telemetryConsentConfirmed === true;
         void initTelemetry({
           dsn: sentryCfg.dsn,
-          enabled: config.settings.helpImproveSoftware ?? true,
-          routeTelemetryEnabled: config.settings.helpImproveRouteTelemetry ?? true,
+          enabled: telemetryConsent && config.settings.helpImproveSoftware === true,
+          routeTelemetryEnabled: telemetryConsent && config.settings.helpImproveRouteTelemetry === true,
           release: `MXU@${mxuVersion}+${appName}@${appVersion}`,
           environment: sentryCfg.environment ?? channel,
           tracing: sentryCfg.tracing ?? true,
@@ -864,11 +869,11 @@ function App() {
                 duration: Infinity,
                 action: failure.recovery === 'download_full_package'
                   ? {
-                    label: t('framework.downloadFullPackage', '下载完整包'),
+                    label: t('badPath.buildGuide', 'Build guide'),
                     onClick: () => {
                       void import('@tauri-apps/plugin-opener')
-                        .then(({ openUrl }) => openUrl('https://github.com/architect9331/MaaPetit/releases'))
-                        .catch((error) => log.warn('打开下载页面失败:', error));
+                        .then(({ openUrl }) => openUrl(FORK_BUILD_GUIDE_URL))
+                        .catch((error) => log.warn('打开构建指南失败:', error));
                     },
                   }
                   : {
@@ -1018,6 +1023,12 @@ function App() {
           );
         }, 500);
       };
+
+      if (!PROJECT_UPDATES_ENABLED) {
+        discardSavedUpdateState();
+        dispatchPendingAutoStartTasks();
+        return;
+      }
 
       // Interactive startup alone consumes update notes. Unattended startup preserves them.
       const autoStart = useAppStore.getState().isAutoStartMode;
@@ -1835,7 +1846,7 @@ function App() {
           <ConnectionLostOverlay />
           <TitleBar />
           <WebUIBetaBanner />
-          {showInstallConfirmModal && (
+          {PROJECT_UPDATES_ENABLED && showInstallConfirmModal && (
             <Suspense fallback={null}>
               <LazyInstallConfirmModal />
             </Suspense>
@@ -1869,7 +1880,7 @@ function App() {
           <TitleBar />
           <WebUIBetaBanner />
           {/* 安装确认模态框 - 在设置页面也需要能弹出 */}
-          {showInstallConfirmModal && (
+          {PROJECT_UPDATES_ENABLED && showInstallConfirmModal && (
             <Suspense fallback={null}>
               <LazyInstallConfirmModal />
             </Suspense>
@@ -1981,7 +1992,7 @@ function App() {
         )}
 
         {/* 安装确认模态框 */}
-        {showInstallConfirmModal && (
+        {PROJECT_UPDATES_ENABLED && showInstallConfirmModal && (
           <Suspense fallback={null}>
             <LazyInstallConfirmModal />
           </Suspense>

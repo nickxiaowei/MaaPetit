@@ -458,13 +458,13 @@ export default {
       '向 Sentry 傳送崩潰、任務統計及失敗任務的相關日誌與錯誤截圖，協助排查問題。日誌和截圖可能包含遊戲帳號資訊，可隨時關閉。',
     helpImproveDiagnostics: '錯誤與執行診斷',
     helpImproveDiagnosticsHint:
-      '向 Sentry 傳送崩潰、任務統計及失敗任務的相關日誌與錯誤截圖（自動遮罩右下角 UID），協助排查問題。',
+      '向 Sentry 傳送當機與任務統計，並上傳失敗任務的錯誤截圖。截圖會遮蓋右下角 UID，仍可能含有其他遊戲帳號資訊。',
     helpImproveRouteTelemetry: '路線與座標調優',
     helpImproveRouteTelemetryHint:
       '回報跑圖路線各航點的到達偏移、脫困與採集互動統計，用於分析易卡點位並持續微調座標。',
     helpImproveCoastalSamples: '海岸與天氣視覺採樣',
     helpImproveCoastalSamplesHint:
-      '在海岸巡航釣魚期間低頻上傳已遮罩右下角 UID 的海岸與天氣截圖（每台裝置每日最多 5 張），用於持續最佳化不同天氣、晝夜與魚影的識別。',
+      '傳送執行環境與任務統計，並在釣魚期間上傳已遮蓋右下角 UID 的遊戲截圖（每台裝置每日最多 5 張），協助改善畫面辨識。',
     helpImproveBlessingStats: '祝福閃光統計',
     helpImproveBlessingStatsHint:
       '匿名回報滿級顏色次數和刷噗靈產出，協助確認彩色機率與最佳化推薦策略，不含 UID 或裝置資訊。',
@@ -1321,10 +1321,10 @@ export default {
       '未在程式目錄找到 MaaFramework 動態函式庫（maafw/libMaaFramework.so）。請確認已正確設定 MAAFW_LINUX_DIR 或將 Linux 版 MaaFramework 動態函式庫放入 maafw 目錄後重試。',
     packageGuideTitle: '請認準正確的檔案名稱：',
     packageFullLine: '✅ 完整包：MaaPetit-vX.X.X-win-x86_64.zip（首次或重裝請下載這個）',
-    packagePatchLine: '❌ 增量包：*-from-v*.patch.zip（僅供軟體內自動更新，無需手動下載）',
+    forkPackagePatchLine: '增量包（*-from-v*.patch.zip）無法單獨執行。',
     patchOverlayToast:
       '偵測到目錄殘留增量包檔案（changes.json），建議使用軟體內自動更新或覆蓋完整包，避免檔案錯亂。',
-    downloadFull: '前往下載完整包',
+    buildGuide: '查看建置指南',
     hint: '小提示：建議解壓到一個專門的資料夾，比如「D:\\MaaXXX」，别放桌面或者下載資料夾，那樣更方便管理。',
     exit: '退出程式',
   },

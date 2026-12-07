@@ -15,66 +15,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ReleaseCacheTests(unittest.TestCase):
-    def _make_fake_licenses(self, base: Path) -> Path:
-        licenses = base / "licenses" / "dependencies"
-        notice_path = licenses / "cargo" / "demo@1.0.0" / "LICENSE"
-        notice_path.parent.mkdir(parents=True, exist_ok=True)
-        notice_path.write_text("MIT License\n", encoding="utf-8")
-        index = [
-            {
-                "ecosystem": "cargo",
-                "package": "demo",
-                "version": "1.0.0",
-                "declared_license": "MIT",
-                "notices": ["licenses/dependencies/cargo/demo@1.0.0/LICENSE"],
-            }
-        ]
-        (licenses / "index.json").write_text(json.dumps(index, indent=2), encoding="utf-8")
-        return licenses
-
-    def test_save_and_validate_client_cache_round_trip(self):
+    def test_package_requires_built_executable_even_with_old_client_cache(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            exe = root / "mxu.exe"
-            exe.write_bytes(b"MZ-fake-desktop-client")
-            licenses = self._make_fake_licenses(root / "stage")
-            cache_dir = root / "client-cache"
+            cache = root / ".build/client-cache"
+            cache.mkdir(parents=True)
+            (cache / "mxu.exe").write_bytes(b"MZ-cached-desktop-client")
 
-            release.save_client_cache(cache_dir, exe, licenses)
-            cached_exe, cached_licenses = release.validate_client_cache(cache_dir)
-
-            self.assertEqual(cached_exe.read_bytes(), b"MZ-fake-desktop-client")
-            self.assertTrue((cached_licenses / "index.json").is_file())
-            self.assertTrue((cached_licenses / "cargo/demo@1.0.0/LICENSE").is_file())
-
-    def test_validate_client_cache_rejects_version_or_hash_or_notice_mismatch(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            exe = root / "mxu.exe"
-            exe.write_bytes(b"MZ-original")
-            licenses = self._make_fake_licenses(root / "stage")
-            cache_dir = root / "client-cache"
-            release.save_client_cache(cache_dir, exe, licenses)
-
-            # Corrupt executable bytes
-            (cache_dir / "mxu.exe").write_bytes(b"MZ-tampered")
-            with self.assertRaisesRegex(ValueError, "SHA-256"):
-                release.validate_client_cache(cache_dir)
-
-            # Restore and tamper version in meta.json
-            release.save_client_cache(cache_dir, exe, licenses)
-            meta_path = cache_dir / "meta.json"
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            meta["client_version"] = "0.0.0-stale"
-            meta_path.write_text(json.dumps(meta), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "version mismatch"):
-                release.validate_client_cache(cache_dir)
-
-            # Restore and delete a referenced notice file
-            release.save_client_cache(cache_dir, exe, licenses)
-            (cache_dir / "licenses/dependencies/cargo/demo@1.0.0/LICENSE").unlink()
-            with self.assertRaisesRegex(ValueError, "missing license notice"):
-                release.validate_client_cache(cache_dir)
+            with mock.patch.object(release, "ROOT", root):
+                with self.assertRaisesRegex(FileNotFoundError, "Build the desktop client first"):
+                    release.package(root / "client/src-tauri/target/release/mxu.exe")
 
     def test_collect_dependency_licenses_supports_compressed_crate_cache(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -10,6 +10,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Eraser, Copy, ChevronUp, ChevronDown, Archive } from 'lucide-react';
 import clsx from 'clsx';
+import DOMPurify from 'dompurify';
 import { useAppStore, type LogType } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
@@ -25,6 +26,27 @@ const DEFAULT_VISIBLE_LOG_LIMIT = 500;
 const EXPANDED_LOG_LIMIT = 2000;
 const BOTTOM_FOLLOW_THRESHOLD_PX = 24;
 const EMPTY_LOGS: LogEntry[] = [];
+
+const LOG_HTML_POLICY = {
+  ALLOWED_TAGS: [
+    'a', 'b', 'blockquote', 'br', 'code', 'del', 'div', 'em', 'h1', 'h2', 'h3',
+    'h4', 'h5', 'h6', 'hr', 'i', 'img', 'li', 'ol', 'p', 'pre', 's', 'span',
+    'strong', 'table', 'tbody', 'td', 'th', 'thead', 'tr', 'u', 'ul',
+  ],
+  ALLOWED_ATTR: ['alt', 'colspan', 'href', 'rel', 'rowspan', 'src', 'start', 'target', 'title'],
+  ALLOW_ARIA_ATTR: false,
+  ALLOW_DATA_ATTR: false,
+};
+
+const RichLogMessage = memo(function RichLogMessage({ html, message }: { html: string; message: string }) {
+  // Logs can be restored from the backend or storage, so sanitize at the rendering boundary.
+  const safeHtml = DOMPurify.sanitize(html, LOG_HTML_POLICY);
+  return safeHtml ? (
+    <span className="min-w-0 flex-1 break-words leading-4 focus-content" dangerouslySetInnerHTML={{ __html: safeHtml }} />
+  ) : (
+    <span className="min-w-0 flex-1 break-words whitespace-pre-wrap leading-4">{message}</span>
+  );
+});
 
 const timeFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
@@ -90,10 +112,7 @@ const LogRow = memo(function LogRow({
           <span className="text-text-muted w-[64px] flex-shrink-0 tabular-nums text-[11px] leading-4">
             {formattedTime}
           </span>
-          <span
-            className="min-w-0 flex-1 break-words leading-4 focus-content"
-            dangerouslySetInnerHTML={{ __html: log.html }}
-          />
+          <RichLogMessage html={log.html} message={log.message} />
         </div>
       ) : (
         <div

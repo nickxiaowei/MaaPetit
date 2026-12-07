@@ -460,13 +460,13 @@ export default {
       'Send crash reports, task statistics, and relevant logs and error screenshots from failed tasks to Sentry for troubleshooting. Logs and screenshots may contain game account information. You can turn this off at any time.',
     helpImproveDiagnostics: 'Error & Runtime Diagnostics',
     helpImproveDiagnosticsHint:
-      'Send crash reports, task statistics, and failure logs/screenshots (with UID masked) to Sentry for troubleshooting.',
+      'Send crash reports and task statistics to Sentry, and upload screenshots from failed tasks. The UID is masked, but other game account information may be visible.',
     helpImproveRouteTelemetry: 'Route & Coordinate Tuning',
     helpImproveRouteTelemetryHint:
       'Report waypoint arrival offsets, unstuck events, and pickup interaction stats to analyze stuck spots and fine-tune route coordinates.',
     helpImproveCoastalSamples: 'Coastal & Weather Visual Sampling',
     helpImproveCoastalSamplesHint:
-      'Occasionally upload UID-masked coastal screenshots during coastal fishing patrol (at most 5/day per device) to improve weather, lighting, and fish shadow recognition.',
+      'Send environment and task statistics, and occasionally upload UID-masked game screenshots while fishing (up to 5 per device daily) to improve visual recognition.',
     helpImproveBlessingStats: 'Eureka Statistics',
     helpImproveBlessingStatsHint:
       'Anonymously report max-level color counts and Bling farming yields to verify iridescent rates and optimize recommendations, without UID or device info.',
@@ -1351,10 +1351,10 @@ export default {
       'MaaFramework library (maafw/libMaaFramework.so) was not found in the application directory. Verify MAAFW_LINUX_DIR or place the Linux MaaFramework libraries in the maafw directory and retry.',
     packageGuideTitle: 'Choose the right download file:',
     packageFullLine: '✅ Full package: MaaPetit-vX.X.X-win-x86_64.zip (use this for fresh install)',
-    packagePatchLine: '❌ Patch file: *-from-v*.patch.zip (for built-in auto-updater only)',
+    forkPackagePatchLine: 'A patch archive (*-from-v*.patch.zip) cannot run on its own.',
     patchOverlayToast:
       'Leftover incremental patch file (changes.json) detected. Use the built-in updater or extract a full package to avoid mismatched files.',
-    downloadFull: 'Download Full Package',
+    buildGuide: 'Build guide',
     hint: 'Tip: We recommend extracting to a dedicated folder like "D:\\MaaXXX". Avoid Desktop or Downloads for easier management.',
     exit: 'Exit',
   },

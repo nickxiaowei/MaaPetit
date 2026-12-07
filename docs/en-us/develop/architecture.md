@@ -6,16 +6,16 @@ MaaPetit runs as a single desktop process (`MaaPetit.exe`, built from the Tauri 
 
 ```text
 +-------------------------------------------------------------------------+
-|  Desktop UI (React 19 + TypeScript + Zustand)  &  Remote Browser SPA    |
+|  Desktop UI (React 19 + TypeScript + Zustand)    |
 |  - Task queue, 8 accent themes, fishing stats, 3 offline workbenches    |
 +------------------------+------------------------------+-----------------+
-                         | Tauri IPC                    | HTTP / WS (:12701)
-                         v                              v
+                                     | Tauri IPC
+                                     v
 +-------------------------------------------------------------------------+
 |  Tauri 2 Rust Host (client/src-tauri, binary: mxu)                      |
-|  - commands/* (26 modules)     - Axum Web Server + /ws broadcast        |
+|  - commands/* (26 modules)        |
 |  - WH_MOUSE_LL mouse_guard     - HDR WGC FP16 + D3D11 CS Tonemap Proxy  |
-|  - Incremental updater & multi-mirror speed switcher  - Sentry (no PII) |
+|  - Local configuration and storage  - Sentry (no PII) |
 +------------------------------------+------------------------------------+
                                      | C FFI + ControllerBound RAII
                                      v
@@ -40,7 +40,7 @@ External setup sidecar (runs only when MaaPetit.exe is closed for writes):
 
 ## Frontend & Offline Workbenches (`client/src/`)
 
-The frontend uses React 19, Vite, and Zustand stores, sharing the same bundle between the Tauri WebView2 window and the embedded Axum web server:
+The frontend uses React 19, Vite, and Zustand stores, running in the Tauri WebView2 window and communicating with Rust through Tauri IPC:
 
 - **Queue & configuration UI**: parses `interface.json` and its 10 imported JSON fragments at runtime, compiling user selections into `pipeline_override` payloads persisted in `config/mxu-MaaPetit.json`.
 - **Theme engine**: supports dark and light modes with 8 accent presets (`quece` default, `petit`, `starlight`, `sakura`, `terracotta`, `violet`, `twilight`, `crimson`) under `client/src/themes/presets/accents/`.
@@ -53,7 +53,7 @@ The frontend uses React 19, Vite, and Zustand stores, sharing the same bundle be
 
 The Rust backend coordinates native OS hooks, MaaFramework FFI lifetimes, remote control, and updates:
 
-- **`src/commands/` (26 modules)**: Tauri command handlers covering MaaFramework lifecycle (`maa_core.rs`, `maa_agent.rs`), fishing harvest aggregation (`fishing_stats.rs`), update mirror probing and delta patching (`update.rs`, `update_mirrors.rs`), diagnostic bundles (`task_diagnostics.rs`, `diagnostic_upload.rs`), and telemetry (`telemetry.rs`).
+- **`src/commands/` (26 modules)**: Tauri command handlers covering MaaFramework lifecycle (`maa_core.rs`, `maa_agent.rs`), fishing harvest aggregation (`fishing_stats.rs`), diagnostic bundles (`task_diagnostics.rs`, `diagnostic_upload.rs`), and telemetry (`telemetry.rs`).
 - **`src/mouse_guard.rs`**: hosts a low-level Windows mouse hook (`WH_MOUSE_LL`) controlled over named shared memory (`"MPMG"`, magic `0x4D50_4D47`) so background synthetic clicks are never deflected by physical mouse movement.
 - **`src/webview2/`**: detects missing Microsoft Edge WebView2 runtimes on clean Windows installations (`detection.rs`, `dialog.rs`, `install.rs`) and guides bootstrap installation.
 
@@ -72,11 +72,6 @@ Standard 8-bit window capture blows out highlights and shifts UI template colors
 | `managed.rs` | `ManagedController`, `BoundTasker`, and `BoundAgentClient` (`ControllerBound` RAII wrappers) enforcing strict teardown order so native callbacks never outlive the proxy |
 
 `hdrCaptureMode` (`auto` by default, `force`, or `off`) is desktop-only (`isTauri()`); switching between `off` and `auto`/`force` requires reconnecting, whereas `hdrBrightness` (`50%` to `150%`, step `5%`) updates an atomic multiplier live without reconnecting. On the Python side, `coastal_samples.py`, `telemetry.py`, and `fishing_vision.py` recognize `custom+hwnd` controller metadata and exempt Windows Graphics Capture border pixels properly.
-
-### Axum Web Server (`src/web_server.rs`, `src/ws_broadcast.rs`)
-
-- **Port & binding**: defaults to `DEFAULT_PORT = 12701` (probing `12702..` if busy). Binds `127.0.0.1` by default, or `0.0.0.0` when `allowLanAccess` is enabled; changing port or LAN binding requires restarting the application.
-- **Endpoints**: serves the compiled frontend SPA alongside `/ws` (WebSocket state, log, and frame stream), `/interface`, `/account-state`, `/fishing-stats`, `/logs`, `/heartbeat`, `/maa/state`, `/maa/devices`, `/maa/windows`, and `/maa/instances/:id/*` for instance queue control and live screenshots from phones or LAN browsers.
 
 ## Python 3.12 Agent Core (`maapetit.agent`)
 

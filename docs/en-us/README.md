@@ -19,7 +19,7 @@ Practical setup and feature guides for *Petit Planet* PC players.
   - [Auto-Cooking](manual/features/cooking.md): Continuous stovetop cooking with configurable ingredient quality ranges and confirmation handling.
   - [Resident Assist (11 Items)](manual/features/resident-assist.md): Real-time exploration helpers, global hotkeys, dialogue menu protection, and 3-toggle pickup filters.
   - [Planning Workbenches](manual/features/workbenches.md): Offline calculators and trackers for 17 crops & N-P-K compost, 13 flower families, and all 165 cooking recipes.
-- [Settings, Themes & Updates](manual/settings.md): UI languages, 8 accent palettes, game keybinds, local web server, incremental updates, and optional diagnostics.
+- [Settings, Themes & Updates](manual/settings.md): UI languages, 8 accent palettes, game keybinds, this fork’s update process, and optional diagnostics.
 - [AI Assistant & MCP Setup](manual/ai-assistant.md): Connect your own Claude Code or Codex client over local stdio MCP for guided setup and backed-up config edits.
 - [FAQ & Troubleshooting](manual/faq.md): Fixes for runtime load errors, black captures, blocked input, HDR washout, missed casts, antivirus false positives, and log export.
 
@@ -37,7 +37,7 @@ Reference schemas for configuration files, pipeline nodes, and local AI tool int
 Architecture, build scripts, custom agent APIs, and pull request rules for contributors.
 
 - [Developer Overview](develop/README.md): Repository directory layout, pinned toolchain versions, and contributor reading order.
-- [Architecture](develop/architecture.md): Tauri/React/Rust desktop client, HDR CustomController, Python Agent, local web server, and telemetry privacy boundaries.
+- [Architecture](develop/architecture.md): Tauri/React/Rust desktop client, HDR CustomController, Python Agent, and telemetry privacy boundaries.
 - [Build & Packaging](develop/build.md): Windows x64 toolchain setup, `scripts/build.ps1` actions, locked runtimes, and local client sync.
 - [Custom Agent Guide](develop/custom-agent.md): Writing custom Actions and Recognitions, cooperative pause/timeout control, 3D navigation, and `ort_ctypes` inference.
 - [Testing, CI & Release](develop/testing-and-ci.md): `pytest` suite, `scripts/release.py check`, GitHub Actions workflows, delta patches, and mirror sync.

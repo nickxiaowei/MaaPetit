@@ -19,6 +19,10 @@ import { downloadWithProxy } from './proxyService';
 
 const log = loggers.app;
 
+// 本 fork 通过 Git 同步，不接受客户端更新包。
+export const PROJECT_UPDATES_ENABLED = false;
+export const FORK_BUILD_GUIDE_URL = 'https://github.com/nickxiaowei/MaaPetit/blob/main/BUILDING.md';
+
 // 下载状态标志，防止重复检查或下载
 let isDownloading = false;
 // 下载是否被用户主动取消
@@ -244,6 +248,7 @@ export interface CheckUpdateOptions {
  * @returns UpdateInfo 或 null（检查失败时或正在下载时）
  */
 export async function checkUpdate(options: CheckUpdateOptions): Promise<UpdateInfo | null> {
+  if (!PROJECT_UPDATES_ENABLED) return null;
   // 正在下载时不允许检查更新
   if (isDownloading) {
     log.info('正在下载更新，跳过检查更新');
@@ -753,6 +758,7 @@ export type DownloadUpdateResult =
 export async function downloadUpdate(
   options: DownloadUpdateOptions,
 ): Promise<DownloadUpdateResult> {
+  if (!PROJECT_UPDATES_ENABLED) return { success: false };
   // 已经在下载中，不允许重复下载
   if (isDownloading) {
     log.info('已有下载任务进行中，跳过本次下载请求');
@@ -971,6 +977,7 @@ export function isActionableGitHubError(error?: GitHubFetchError): boolean {
 export async function checkAndPrepareDownload(
   options: CheckAndDownloadOptions,
 ): Promise<UpdateInfo | null> {
+  if (!PROJECT_UPDATES_ENABLED) return null;
   // 正在下载时不允许检查更新
   if (isDownloading) {
     log.info('正在下载更新，跳过检查更新');
@@ -1107,6 +1114,7 @@ export function isExecutableInstaller(filePath: string): boolean {
  * 7. 如果失败，尝试兜底：创建 v版本号 文件夹
  */
 export async function installUpdate(options: InstallUpdateOptions): Promise<boolean> {
+  if (!PROJECT_UPDATES_ENABLED) return false;
   if (installPromise) {
     log.warn('installUpdate: 已有安装正在进行，等待同一安装任务完成');
     return installPromise;
@@ -1328,6 +1336,15 @@ const UPDATE_COMPLETE_STORAGE_KEY = 'mxu-update-complete';
 // 待安装更新信息存储 key
 const PENDING_UPDATE_STORAGE_KEY = 'mxu-pending-update';
 
+export function discardSavedUpdateState(): void {
+  try {
+    localStorage.removeItem(UPDATE_COMPLETE_STORAGE_KEY);
+    localStorage.removeItem(PENDING_UPDATE_STORAGE_KEY);
+  } catch (error) {
+    log.warn('清理旧更新状态失败:', error);
+  }
+}
+
 /**
  * 更新完成后的信息（用于重启后显示）
  */
@@ -1488,6 +1505,7 @@ export function savePendingUpdateInfo(info: PendingUpdateInfo): void {
 export async function getPendingUpdateInfo(
   currentVersion?: string,
 ): Promise<PendingUpdateInfo | null> {
+  if (!PROJECT_UPDATES_ENABLED) return null;
   try {
     const data = localStorage.getItem(PENDING_UPDATE_STORAGE_KEY);
     if (!data) return null;

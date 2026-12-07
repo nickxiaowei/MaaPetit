@@ -19,7 +19,7 @@
   - [自动做菜](manual/features/cooking.md)：灶台连续烹饪、自选食材品质范围与高品质确认弹窗处理。
   - [常驻辅助（11 项）](manual/features/resident-assist.md)：手动探索期间的 11 项后台辅助、全局热键、对话菜单避让与自动拾取过滤。
   - [内置规划工作台](manual/features/workbenches.md)：农作物与堆肥 N-P-K、13 花系杂交排阵、165 道料理食谱与手头食材反查。
-- [设置、主题与更新](manual/settings.md)：语言与 8 套配色主题、游戏键位、局域网 Web 服务、在线增量更新与匿名诊断采样。
+- [设置、主题与更新](manual/settings.md)：语言与 8 套配色主题、游戏键位、本 fork 的更新方式与匿名诊断。
 - [AI 助手与 MCP 接入](manual/ai-assistant.md)：连接你自己的 Codex 或 Claude Code，通过本地 stdio MCP 读取手册或修改配置。
 - [常见问题与排障](manual/faq.md)：运行库报错、截图黑屏、按键无响应、HDR 偏色、钓鱼漏抛与日志导出反馈。
 
@@ -37,7 +37,7 @@
 面向参与代码开发、模型调优、构建打包与文档维护的贡献者。
 
 - [开发者导览](develop/README.md)：仓库目录职责、锁定工具链版本与阅读路线。
-- [系统架构](develop/architecture.md)：Tauri/React/Rust 客户端、HDR CustomController、Python Agent、Web 服务与遥测隐私边界。
+- [系统架构](develop/architecture.md)：Tauri/React/Rust 客户端、HDR CustomController、Python Agent 与遥测隐私边界。
 - [本地构建与打包](develop/build.md)：Windows x64 开发环境搭建、`scripts/build.ps1` 各动作与本地热同步。
 - [Agent 扩展开发](develop/custom-agent.md)：新增自定义 Action / Recognition、协同任务控制、寻路伺服与 `ort_ctypes` 推理。
 - [测试、CI 与发布](develop/testing-and-ci.md)：`pytest` 单测套件、`release.py check`、GitHub Actions 与增量补丁发布流程。

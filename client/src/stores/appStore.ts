@@ -419,10 +419,10 @@ export const useAppStore = create<AppState>()(
     logRetentionConfigured: false,
     lastLogCleanupAt: 0,
     lastCacheCleanupAt: 0,
-    helpImproveSoftware: true,
-    helpImproveRouteTelemetry: true,
-    helpImproveCoastalSamples: true,
-    helpImproveBlessingStats: true,
+    helpImproveSoftware: false,
+    helpImproveRouteTelemetry: false,
+    helpImproveCoastalSamples: false,
+    helpImproveBlessingStats: false,
     customAccents: [],
     setTheme: (theme) => {
       set({ theme });
@@ -484,18 +484,21 @@ export const useAppStore = create<AppState>()(
       const next = blocked ? false : enabled;
       const routeNext = blocked ? false : get().helpImproveRouteTelemetry;
       set({ helpImproveSoftware: next });
-      setTelemetryEnabled(next, routeNext);
+      void setTelemetryEnabled(next, routeNext);
+      flushSaveConfig();
     },
     setHelpImproveRouteTelemetry: (enabled) => {
       const blocked = isTelemetryBlockedByBuild(get().projectInterface);
       const next = blocked ? false : enabled;
       const diagNext = blocked ? false : get().helpImproveSoftware;
       set({ helpImproveRouteTelemetry: next });
-      setTelemetryEnabled(diagNext, next);
+      void setTelemetryEnabled(diagNext, next);
+      flushSaveConfig();
     },
     setHelpImproveCoastalSamples: (enabled) => {
       const blocked = isTelemetryBlockedByBuild(get().projectInterface);
       set({ helpImproveCoastalSamples: blocked ? false : enabled });
+      flushSaveConfig();
     },
     setHelpImproveBlessingStats: (enabled) => {
       const blocked = isTelemetryBlockedByBuild(get().projectInterface);
@@ -1557,6 +1560,8 @@ export const useAppStore = create<AppState>()(
         get().interfaceTranslations,
         getInterfaceLangKey(effectiveLanguage),
       );
+      const telemetryAllowed =
+        config.settings.telemetryConsentConfirmed === true && !isTelemetryBlockedByBuild(pi);
 
       const nextStoreState: Partial<AppState> = {
         instances: syncedInstances,
@@ -1577,22 +1582,10 @@ export const useAppStore = create<AppState>()(
         ),
         lastLogCleanupAt: config.settings.lastLogCleanupAt ?? 0,
         lastCacheCleanupAt: config.settings.lastCacheCleanupAt ?? 0,
-        // 默认开启；调试 / 开发版本强制关闭
-        helpImproveSoftware: isTelemetryBlockedByBuild(get().projectInterface)
-          ? false
-          : (config.settings.helpImproveSoftware ?? true),
-        helpImproveRouteTelemetry: isTelemetryBlockedByBuild(get().projectInterface)
-          ? false
-          : (config.settings.helpImproveRouteTelemetry ?? true),
-        helpImproveCoastalSamples: isTelemetryBlockedByBuild(get().projectInterface)
-          ? false
-          : (config.settings.helpImproveCoastalSamples ?? true),
-        helpImproveBlessingStats: isTelemetryBlockedByBuild(get().projectInterface)
-          ? false
-          : (config.settings.helpImproveBlessingStats ??
-            (config.globalOptionValues?.CollectionStats?.type === 'switch'
-              ? config.globalOptionValues.CollectionStats.value
-              : true)),
+        helpImproveSoftware: telemetryAllowed && config.settings.helpImproveSoftware === true,
+        helpImproveRouteTelemetry: telemetryAllowed && config.settings.helpImproveRouteTelemetry === true,
+        helpImproveCoastalSamples: telemetryAllowed && config.settings.helpImproveCoastalSamples === true,
+        helpImproveBlessingStats: telemetryAllowed && config.settings.helpImproveBlessingStats === true,
         customAccents: effectiveCustomAccents,
         selectedController,
         selectedResource,
@@ -1632,9 +1625,6 @@ export const useAppStore = create<AppState>()(
         welcomeShownHash: config.settings.welcomeShownHash ?? '',
         devMode: config.settings.devMode ?? false,
         tcpCompatMode: config.settings.tcpCompatMode ?? false,
-        allowLanAccess: config.settings.allowLanAccess ?? false,
-        webServerEnabled: config.settings.webServerEnabled ?? false,
-        webServerPort: config.settings.webServerPort ?? 12701,
         autoStartInstanceId: config.settings.autoStartInstanceId,
         autoRunOnLaunch: config.settings.autoRunOnLaunch ?? false,
         autoStartRemovedInstanceName: config.settings.autoStartRemovedInstanceName,
@@ -2206,18 +2196,6 @@ export const useAppStore = create<AppState>()(
     })),
     setTcpCompatMode: (enabled) => set({ tcpCompatMode: enabled }),
 
-    // 局域网访问（Web UI 绑定 0.0.0.0，需重启生效）
-    allowLanAccess: false,
-    setAllowLanAccess: (enabled) => set({ allowLanAccess: enabled }),
-
-    // Web 服务器启用开关（默认 true，需重启生效）
-    webServerEnabled: false,
-    setWebServerEnabled: (enabled) => set({ webServerEnabled: enabled }),
-
-    // Web 服务器端口（默认 12701，需重启生效）
-    webServerPort: 12701,
-    setWebServerPort: (port) => set({ webServerPort: port }),
-
     // 后端真实 OS/架构（运行时从后端获取，不持久化；用于控制器平台过滤、更新资产匹配等）
     backendOS: '',
     backendArch: '',
@@ -2717,6 +2695,7 @@ function generateConfig(): MxuConfig {
           logRetentionConfigured: state.logRetentionConfigured,
           lastLogCleanupAt: state.lastLogCleanupAt,
           lastCacheCleanupAt: state.lastCacheCleanupAt,
+          telemetryConsentConfirmed: true,
           helpImproveSoftware: state.helpImproveSoftware,
           helpImproveRouteTelemetry: state.helpImproveRouteTelemetry,
           helpImproveCoastalSamples: state.helpImproveCoastalSamples,
@@ -2740,9 +2719,6 @@ function generateConfig(): MxuConfig {
           tcpCompatMode: state.tcpCompatMode,
           explorationEnabled: state.explorationEnabled,
           exploration: state.explorationSettings,
-          allowLanAccess: state.allowLanAccess,
-          webServerEnabled: state.webServerEnabled,
-          webServerPort: state.webServerPort,
           autoStartInstanceId: state.autoStartInstanceId,
           autoRunOnLaunch: state.autoRunOnLaunch,
           autoStartRemovedInstanceName: state.autoStartRemovedInstanceName,
@@ -2920,9 +2896,6 @@ useAppStore.subscribe(
       tcpCompatMode: state.tcpCompatMode,
       explorationEnabled: state.explorationEnabled,
       explorationSettings: state.explorationSettings,
-      allowLanAccess: state.allowLanAccess,
-      webServerEnabled: state.webServerEnabled,
-      webServerPort: state.webServerPort,
       autoStartInstanceId: state.autoStartInstanceId,
       autoRunOnLaunch: state.autoRunOnLaunch,
       autoStartRemovedInstanceName: state.autoStartRemovedInstanceName,

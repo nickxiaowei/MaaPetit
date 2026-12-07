@@ -48,8 +48,7 @@ Solutions for the most common startup, window capture, simulated input, HDR, fis
 
 ## Antivirus Alerts or Windows Smart App Control Blocks the Agent
 
-- MaaPetit is open-source under `AGPL-3.0-only`, with all source code and GitHub Actions release builds published in the official repository. Unsigned portable binaries and input-simulation libraries occasionally trigger heuristic false positives.
-- Verify you downloaded from official [GitHub Releases](https://github.com/architect9331/MaaPetit/releases) or [MirrorChyan](https://mirrorchyan.com/zh/projects?rid=MaaPetit&source=maapetit_readme), add the extracted MaaPetit directory to your antivirus exclusions, or check **Windows Security -> App & browser control -> Smart App Control** if `python.exe` is blocked from spawning.
+MaaPetit's source and build workflows are public on GitHub. If antivirus software flags a file, verify its source and the published checksums.
 
 ## Linux (GNOME Wayland) Troubleshooting
 

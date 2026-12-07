@@ -13,7 +13,6 @@ import { normalizePretaskConfigs } from '@/types/interface';
 import { loggers } from '@/utils/logger';
 import { parseJsonc } from '@/utils/jsonc';
 import { isTauri } from '@/utils/paths';
-import { setBackendPort } from '@/utils/backendApi';
 
 const log = loggers.app;
 
@@ -465,21 +464,10 @@ export async function autoLoadInterface(): Promise<LoadResult> {
 
     const translations = await loadTranslationsFromLocal(pi, relativeBasePath);
 
-    // tauri 环境下后端 HTTP API（/api/*）走内置 axum web server（默认 12701），
-    // 但 getApiBase() 依赖 backendPort 才能返回绝对 URL（tauri://localhost 下相对 /api 不可达）。
-    // 这里显式设置端口（web server 未就绪时 get_web_server_port 返回 0，也回退默认端口），
-    // 确保后续 fetch(getApiBase()/...) 直连后端。
-    try {
-      const port = await invoke<number>('get_web_server_port');
-      setBackendPort(port > 0 ? port : 12701);
-    } catch {
-      setBackendPort(12701);
-    }
-
     return { interface: pi, translations, basePath, dataPath, backendOS, backendArch };
   }
 
-  // 浏览器环境：尝试后端 HTTP API（先走 Vite proxy，失败则探测端口直连）
+  // 浏览器环境：尝试同源 HTTP API，静态预览可以继续使用下方的文件回退。
   {
     type InterfaceApiResult = {
       interface: ProjectInterface;
@@ -509,33 +497,7 @@ export async function autoLoadInterface(): Promise<LoadResult> {
       }
     };
 
-    // 1. 先通过 Vite proxy（相对路径）尝试（短超时，proxy 正常时应很快）
-    let apiResult = await tryFetchInterface('/api/interface', 2000);
-
-    // 2. proxy 失败时，并行探测后端端口范围（使用页面 hostname 而非 localhost，以支持局域网访问）
-    if (!apiResult) {
-      const DEFAULT_PORT = 12701;
-      const MAX_PROBE = 10;
-      const probeHost = window.location.hostname || 'localhost';
-      const probes = Array.from({ length: MAX_PROBE }, (_, i) => {
-        const port = DEFAULT_PORT + i;
-        return tryFetchInterface(`http://${probeHost}:${port}/api/interface`, 3000).then(
-          (result) => {
-            if (result) return { result, port };
-            throw new Error('not available');
-          },
-        );
-      });
-
-      try {
-        const found = await Promise.any(probes);
-        apiResult = found.result;
-        log.info(`探测到后端在端口 ${found.port}`);
-        setBackendPort(found.port);
-      } catch {
-        // 所有端口探测均失败
-      }
-    }
+    const apiResult = await tryFetchInterface('/api/interface', 2000);
 
     if (apiResult) {
       log.info('从后端 HTTP API 加载 interface.json');

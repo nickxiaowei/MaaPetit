@@ -35,8 +35,7 @@ fn load_failed(library: &mut LibraryState, path: Option<&Path>, error: String) -
     library.last_error = Some(failure.notice.message.clone());
     library.failure_notice = Some(failure.notice.clone());
     if !library.failure_reported {
-        library.failure_reported =
-            super::telemetry::capture_library_load_failure(path, &error, &failure.details);
+        library.failure_reported = super::telemetry::capture_library_load_failure(&failure.details);
     }
     failure.notice.message
 }

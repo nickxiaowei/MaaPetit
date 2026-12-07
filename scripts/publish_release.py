@@ -16,6 +16,7 @@ from incremental import HISTORY_LIMIT, archive_files, build_updates, parse_semve
 from release import verify_source
 
 ROOT = Path(__file__).resolve().parents[1]
+UPSTREAM_REPOSITORY = "architect9331/MaaPetit"
 BEIJING_TZ = timezone(timedelta(hours=8))
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
 SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
@@ -191,10 +192,11 @@ def release_notes(version: str, tag: str, sha: str) -> str:
     body = re.sub(r"(\]\()(docs/[^)]+)(\))", lambda m: m[1] + base + m[2] + m[3], body)
     download_notice = (
         "> [!IMPORTANT]\n"
-        f"> **下载指引**：推荐传统安装包 **`MaaPetit-v{version}-win-x86_64-setup.exe`**（向导安装，默认支持后台静默下载更新）；也可下载绿色便携包 **`MaaPetit-v{version}-win-x86_64.zip`**，完整解压到独立文件夹运行。\n"
-        "> 带 `*.patch.zip`、`*-update.json` 后缀的文件仅供软件内自动更新使用，**请勿手动下载直接解压**。\n\n"
+        f"> **下载指引**：首次使用或手动安装请下载完整包 **`MaaPetit-v{version}-win-x86_64.zip`** 并完整解压到独立文件夹运行。\n"
     )
-    return download_notice + body
+    if os.environ["GITHUB_REPOSITORY"] == UPSTREAM_REPOSITORY:
+        download_notice += "> 带 `*.patch.zip`、`*-update.json` 后缀的文件供增量更新客户端使用。\n"
+    return download_notice + "\n" + body
 
 
 def write_outputs(**values: str):
@@ -492,7 +494,8 @@ def publish_release():
         raise ValueError(f"Draft {tag} belongs to another commit; rerun its original build")
 
     packages = verify_packages(version)
-    add_incremental_packages(version, packages)
+    if os.environ["GITHUB_REPOSITORY"] == UPSTREAM_REPOSITORY:
+        add_incremental_packages(version, packages)
     upload_assets = dict(packages)
     card_path = ROOT / "artifacts" / f"MaaPetit-v{version}-release-card.png"
     if card_path.is_file():
@@ -517,7 +520,7 @@ def publish_release():
     uploaded = api(f"releases/{release['id']}/assets?per_page=100")
     assets = {asset["name"]: asset for asset in uploaded}
     if len(uploaded) != len(upload_assets) or set(assets) != set(upload_assets):
-        raise ValueError("Release attachments do not match the verified packages and update manifest")
+        raise ValueError("Release attachments do not match the verified artifacts")
     for name, checksum in upload_assets.items():
         asset = assets[name]
         if asset["state"] != "uploaded" or asset.get("digest") != f"sha256:{checksum}":

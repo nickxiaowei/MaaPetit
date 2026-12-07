@@ -26,7 +26,7 @@ def image_policy():
     return json.loads((ROOT / "resource/data/diagnostic_images.json").read_text(encoding="utf-8"))
 
 
-def diagnostic_image(frame, *, roi=None, full_frame=True):
+def diagnostic_image(frame, *, roi=None, full_frame=True, strict_geometry=False):
     """Mask in full-frame coordinates before applying an explicit crop."""
     if frame is None or not frame.size:
         raise ValueError("诊断截图为空。")
@@ -36,17 +36,28 @@ def diagnostic_image(frame, *, roi=None, full_frame=True):
     if full_frame:
         policy = image_policy()
         rw, rh = policy["reference_size"]
-        x, y, w, h = policy["uid_roi"]
-        # Anchor the UID box to the bottom-right and preserve its aspect ratio.
-        numerator, denominator = (width, rw) if width * rh <= height * rw else (height, rh)
+        is_16x10 = width * 10 == height * 16
+        if strict_geometry and (width < 960 or not (is_16x10 or width * 9 == height * 16)):
+            raise ValueError("无法为未知画面比例遮挡 UID。")
+        if is_16x10:
+            # Cover both the native HUD and the HUD in a centered 16:9 viewport.
+            x, y, _, _ = policy["uid_roi"]
+            viewport_padding = (height * 16 - width * 9 + 31) // 32
+            left = max(0, width - ((rw - x) * height + rh - 1) // rh)
+            top = max(0, height - viewport_padding - ((rh - y) * height + rh - 1) // rh)
+            right, bottom = width, height
+        else:
+            x, y, w, h = policy["uid_roi"]
+            # Anchor the UID box to the bottom-right and preserve its aspect ratio.
+            numerator, denominator = (width, rw) if width * rh <= height * rw else (height, rh)
 
-        def scaled(value):
-            return (value * numerator + denominator // 2) // denominator
+            def scaled(value):
+                return (value * numerator + denominator // 2) // denominator
 
-        right = min(width, max(0, width - scaled(rw - (x + w))))
-        bottom = min(height, max(0, height - scaled(rh - (y + h))))
-        left = max(0, right - scaled(w))
-        top = max(0, bottom - scaled(h))
+            right = min(width, max(0, width - scaled(rw - (x + w))))
+            bottom = min(height, max(0, height - scaled(rh - (y + h))))
+            left = max(0, right - scaled(w))
+            top = max(0, bottom - scaled(h))
         image[top:bottom, left:right] = 0
         masked = [left, top, right - left, bottom - top]
     if roi is not None:
@@ -143,12 +154,11 @@ class FailureEvidence:
             if frame is not None and frame.size:
                 height, width = frame.shape[:2]
                 record["frame_size"] = [width, height]
-                path = save_image(folder / (stem+".jpg"), frame)
+                path = save_image(folder / (stem+".png"), frame)
                 record.update(image="on_error/"+path.name, image_status="saved",
                               uid_roi_reference=image_policy()["uid_roi"], crop_roi=None)
             write_json(folder / (stem+".json"), record)
-            # Existing Sentry collection reads .log files and on_error images.
-            # Include the same metadata in that channel; JSON is also kept locally.
+            # Keep metadata in the local task log as well as the JSON record.
             write_message("失败现场："+json.dumps(record, ensure_ascii=False, allow_nan=False), None)
             self.saved += 1
             self._last_saved = key
@@ -170,7 +180,7 @@ class FailureEvidence:
                     continue
                 original = json.loads(path.read_text(encoding="utf-8"))
                 image = (ROOT / "debug" / original["image"]).resolve()
-                if image.parent != folder or image.suffix != ".jpg":
+                if image.parent != folder or image.suffix not in {".jpg", ".png"}:
                     continue
                 frame = cv2.imdecode(np.frombuffer(image.read_bytes(), dtype=np.uint8),
                                      cv2.IMREAD_COLOR)

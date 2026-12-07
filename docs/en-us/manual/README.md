@@ -36,6 +36,6 @@ Read the first two pages once during initial setup, then jump straight to the fe
 | [Auto-Cooking](features/cooking.md) | Continuous stovetop cooking with configurable ingredient quality ranges and confirmation handling |
 | [Resident Assist (11 Items)](features/resident-assist.md) | Background helpers for manual play, global hotkeys, Neighbor menu protection, and 3-toggle pickup filters |
 | [Planning Workbenches](features/workbenches.md) | 17 crops & N-P-K compost calculator, 13 flower families & layout solver, and 165 cooking recipes & pantry matcher |
-| [Settings, Themes & Updates](settings.md) | UI languages, 8 accent colors, game keybinds, local web server (`12701`), incremental updates, and diagnostics |
+| [Settings, Themes & Updates](settings.md) | UI languages, 8 accent colors, game keybinds, this fork’s update process, and diagnostics |
 | [AI Assistant & MCP Setup](ai-assistant.md) | Connect Claude Code or Codex via local stdio MCP (`ai/mcp_server.py`) for setup inspection and backed-up edits |
 | [FAQ & Troubleshooting](faq.md) | Solutions for runtime errors, black captures, blocked input, HDR color shifts, fishing misses, and log export |

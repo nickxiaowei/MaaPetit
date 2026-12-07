@@ -9,16 +9,20 @@ from unittest.mock import patch
 
 import numpy as np
 
+from maapetit.agent import coastal_samples as cs
 from maapetit.agent import telemetry as tm
 from maapetit.agent.diagnostics import diagnostic_image
+
+
+COASTAL_CONSENT = {"settings": {"telemetryConsentConfirmed": True, "helpImproveCoastalSamples": True}}
 
 
 class TestDiagnosticUidMask(unittest.TestCase):
     def test_full_frame_masks_only_the_bottom_right_corner(self) -> None:
         for width, height, expected in (
             (1280, 720, [1140, 700, 140, 20]),
-            (1280, 800, [1140, 780, 140, 20]),
-            (1920, 1200, [1710, 1170, 210, 30]),
+            (1280, 800, [1124, 737, 156, 63]),
+            (1920, 1200, [1686, 1106, 234, 94]),
             (2560, 1080, [2350, 1050, 210, 30]),
             (1280, 5120, [1140, 5100, 140, 20]),
         ):
@@ -46,12 +50,16 @@ class TestStructuredTelemetry(unittest.TestCase):
             "PI_MAAPETIT_COASTAL_UPLOAD_URL": "https://diagnostics.maanikki.cn/maapetit-diagnostics/coastal-samples/upload",
             "PI_MAAPETIT_TELEMETRY_URL": "",
         }
-        with patch.dict(os.environ, base_env, clear=False):
+        with patch.dict(os.environ, base_env, clear=False), patch.object(cs, "mxu_config", return_value=COASTAL_CONSENT):
             self.assertEqual(
                 tm.resolve_telemetry_url(),
                 "https://diagnostics.maanikki.cn/maapetit-diagnostics/telemetry/events",
             )
             self.assertTrue(tm.telemetry_enabled())
+            with patch.object(cs, "mxu_config", return_value={"settings": {"helpImproveCoastalSamples": True}}):
+                self.assertFalse(tm.telemetry_enabled())
+            with patch.object(cs, "mxu_config", return_value={"settings": {"telemetryConsentConfirmed": True}}):
+                self.assertFalse(tm.telemetry_enabled())
 
         with patch.dict(os.environ, {**base_env, "PI_MAAPETIT_DEV_MODE": "1"}, clear=False):
             self.assertFalse(tm.telemetry_enabled())
@@ -64,6 +72,7 @@ class TestStructuredTelemetry(unittest.TestCase):
             "action": "maapetit.coastal_fishing",
             "bad_path": r"C:\Users\alice\Desktop\secret.png",
             "unc_path": r"\\server\share\file",
+            "long_path": "/home/alice/" + "x" * 120,
             "long_str": "x" * 120,
             "nan_val": float("nan"),
             "metrics": {"casts": 12, "catches": 9, "ratio": 0.751234},
@@ -72,6 +81,7 @@ class TestStructuredTelemetry(unittest.TestCase):
         self.assertEqual(clean["action"], "maapetit.coastal_fishing")
         self.assertEqual(clean["bad_path"], "<redacted>")
         self.assertEqual(clean["unc_path"], "<redacted>")
+        self.assertEqual(clean["long_path"], "<redacted>")
         self.assertEqual(len(clean["long_str"]), 64)
         self.assertNotIn("nan_val", clean)
         self.assertEqual(clean["metrics"]["ratio"], 0.751)
@@ -165,6 +175,7 @@ class TestStructuredTelemetry(unittest.TestCase):
             qpath = Path(td) / "telemetry_quota.json"
             with (
                 patch.dict(os.environ, env, clear=False),
+                patch.object(cs, "mxu_config", return_value=COASTAL_CONSENT),
                 patch.object(tm, "_post_event", side_effect=_fake_post),
                 patch.object(tm.threading, "Thread", _SyncThread),
                 patch.object(tm, "_ENV_SENT_DAY", None),
@@ -336,11 +347,12 @@ class TestStructuredTelemetry(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # Upgrading to 0.1.13 resets both quotas immediately while keeping client_id.
+            # A new version can report its structured profile. The screenshot cap
+            # stays in effect until the next calendar day.
             cid_t = tm._reserve_telemetry_slot(is_env_profile=True, path=tq_path, version="0.1.13")
             cid_s = cs._reserve_daily_slot(path=sq_path, version="0.1.13")
             self.assertEqual(cid_t, legacy_cid)
-            self.assertEqual(cid_s, legacy_cid)
+            self.assertIsNone(cid_s)
 
             # Same version on the same day keeps counting and enforces env_sent + daily cap.
             self.assertIsNone(tm._reserve_telemetry_slot(is_env_profile=True, path=tq_path, version="0.1.13"))
@@ -348,12 +360,11 @@ class TestStructuredTelemetry(unittest.TestCase):
                 self.assertEqual(tm._reserve_telemetry_slot(path=tq_path, version="0.1.13"), legacy_cid)
             self.assertIsNone(tm._reserve_telemetry_slot(path=tq_path, version="0.1.13"))
 
-            for _ in range(cs.DAILY_SAMPLE_LIMIT - 1):
-                self.assertEqual(cs._reserve_daily_slot(path=sq_path, version="0.1.13"), legacy_cid)
-            self.assertIsNone(cs._reserve_daily_slot(path=sq_path, version="0.1.13"))
-
-            # Upgrading again to 0.1.14 resets both quotas again and still preserves client_id.
             self.assertEqual(tm._reserve_telemetry_slot(is_env_profile=True, path=tq_path, version="0.1.14"), legacy_cid)
+            self.assertIsNone(cs._reserve_daily_slot(path=sq_path, version="0.1.14"))
+
+            yesterday = (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+            sq_path.write_text(json.dumps({"date": yesterday, "count": cs.DAILY_SAMPLE_LIMIT, "client_id": legacy_cid}), encoding="utf-8")
             self.assertEqual(cs._reserve_daily_slot(path=sq_path, version="0.1.14"), legacy_cid)
 
             tq_saved = json.loads(tq_path.read_text(encoding="utf-8"))
@@ -383,6 +394,7 @@ class TestStructuredTelemetry(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             qpath = Path(td) / "telemetry_quota.json"
             with (
+                patch.object(cs, "mxu_config", return_value=COASTAL_CONSENT),
                 patch.object(tm, "_post_event", side_effect=_fake_post),
                 patch.object(tm.threading, "Thread", _SyncThread),
                 patch.object(tm, "_ENV_SENT_DAY", None),
@@ -428,6 +440,7 @@ class TestStructuredTelemetry(unittest.TestCase):
             real_is_priority = cs._is_priority_sample
             with (
                 patch.dict(os.environ, env, clear=False),
+                patch.object(cs, "mxu_config", return_value=COASTAL_CONSENT),
                 patch.object(cs, "_upload_masked_frame", side_effect=_fake_upload),
                 patch.object(cs.threading, "Thread", _SyncThread),
                 patch.object(cs, "collect_environment_metadata", return_value={"hdr": False}),
@@ -437,7 +450,7 @@ class TestStructuredTelemetry(unittest.TestCase):
                     side_effect=lambda ev, lt, **kw: real_is_priority(ev, lt, hour=14, **kw),
                 ),
             ):
-                # Fill all routine slots (DAILY_ROUTINE_LIMIT = 4) across runs.
+                # Fill all routine slots across runs.
                 for i in range(cs.DAILY_ROUTINE_LIMIT):
                     c = cs.CoastalSampleCollector(mode="coastal", quota_path=qpath)
                     self.assertTrue(
@@ -453,7 +466,7 @@ class TestStructuredTelemetry(unittest.TestCase):
                 c_routine = cs.CoastalSampleCollector(mode="coastal", quota_path=qpath)
                 self.assertFalse(c_routine.submit(day_frame, "startup_ocean", meta={"frame_kind": "startup"}))
 
-                # High-value events must still succeed using the reserved slots (5..DAILY_SAMPLE_LIMIT).
+                # High-value events can use the remaining slots.
                 c_prio = cs.CoastalSampleCollector(mode="coastal", quota_path=qpath)
                 self.assertTrue(
                     c_prio.submit(
@@ -476,22 +489,20 @@ class TestStructuredTelemetry(unittest.TestCase):
                         meta={"sub_event": "pier_bypass_ok", "frame_kind": "patrol"},
                     )
                 )
-                self.assertTrue(
+                self.assertFalse(
                     c_prio.submit(
                         day_frame,
                         "lighting_shift",
                         meta={"sub_event": "no_fish_patrol", "frame_kind": "patrol"},
                     )
                 )
-                # Spot mode (freshwater) is also prioritized automatically.
                 c_spot = cs.CoastalSampleCollector(mode="spot", quota_path=qpath)
-                self.assertTrue(
+                self.assertFalse(
                     c_spot.submit(day_frame, "startup_ocean", meta={"sub_event": "spot_startup"})
                 )
 
-        self.assertEqual(len(uploaded), cs.DAILY_ROUTINE_LIMIT + 5)
+        self.assertEqual(len(uploaded), cs.DAILY_SAMPLE_LIMIT)
         self.assertTrue(all(ev in cs._VALID_EVENTS for ev, _ in uploaded))
-        self.assertEqual(uploaded[-1][1]["mode"], "spot")
         self.assertTrue(uploaded[-1][1]["priority"])
 
     def test_submit_aim_samples_captures_all_reticle_states_and_metadata(self) -> None:
@@ -596,7 +607,10 @@ class TestStructuredTelemetry(unittest.TestCase):
             return _FakeResp()
 
         frame = np.full((720, 1280, 3), (120, 130, 140), dtype=np.uint8)
-        with patch.object(cs.urllib.request, "urlopen", side_effect=_fake_urlopen):
+        with (
+            patch.object(cs.urllib.request, "urlopen", side_effect=_fake_urlopen),
+            patch.object(cs, "coastal_telemetry_allowed", return_value=True),
+        ):
             cs._upload_masked_frame(
                 "https://diagnostics.maanikki.cn/maapetit-diagnostics/coastal-samples/upload",
                 frame,
@@ -615,6 +629,33 @@ class TestStructuredTelemetry(unittest.TestCase):
         self.assertIsInstance(parsed["scene"], dict)
         self.assertEqual(parsed["ai_conf"], 0.41)
         self.assertEqual(parsed["bite_outcome"], "caught")
+
+    def test_uid_mask_covers_native_and_letterboxed_huds(self) -> None:
+        import numpy as np
+        from diagnostics import diagnostic_image
+
+        frame = np.full((1000, 1600, 3), 255, dtype=np.uint8)
+        masked, _ = diagnostic_image(frame, strict_geometry=True)
+        self.assertFalse(masked[930, -1].any())
+        self.assertFalse(masked[-1, -1].any())
+        self.assertTrue(masked[850, -1].all())
+        self.assertTrue(masked[-1, 0].all())
+        with self.assertRaises(ValueError):
+            diagnostic_image(frame[:, :1200], strict_geometry=True)
+
+    def test_queued_upload_stops_after_consent_is_revoked(self) -> None:
+        import numpy as np
+
+        frame = np.full((720, 1280, 3), 120, dtype=np.uint8)
+        endpoint = "https://example.invalid/collect"
+        with (
+            patch.dict(os.environ, {"PI_MAAPETIT_COASTAL_SAMPLES": "1", "PI_MAAPETIT_DEV_MODE": "0"}),
+            patch.object(cs, "mxu_config", return_value={"settings": {"telemetryConsentConfirmed": True}}),
+            patch.object(cs.urllib.request, "urlopen") as urlopen,
+        ):
+            cs._upload_masked_frame(endpoint, frame, "startup_ocean", "day_bright", "0.1.18", "abcdef123456", env_cache={})
+            tm._post_event(endpoint, b"{}", "0.1.18", "abcdef123456")
+            urlopen.assert_not_called()
 
     def test_catch_toast_rarity_and_gold_mismatch_telemetry_priority(self) -> None:
         import cv2

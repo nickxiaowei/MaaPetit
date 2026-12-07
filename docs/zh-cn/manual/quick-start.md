@@ -12,7 +12,7 @@
 
 1. 前往 [GitHub Releases](https://github.com/architect9331/MaaPetit/releases) 或 [Mirror酱](https://mirrorchyan.com/zh/projects?rid=MaaPetit&source=maapetit_readme) 下载最新的 Windows x64 运行包（文件名形如 `MaaPetit-v*-win-x86_64.zip`）。
 2. 将压缩包**完整解压**到一个独立的普通文件夹，例如 `D:\Tools\MaaPetit`。
-3. 不要直接在压缩包预览窗口内双击 `MaaPetit.exe`，也不要把文件夹放进 `C:\Program Files`、`C:\Windows` 等受系统权限保护的目录，以免配置文件或在线增量更新因权限不足无法保存。
+3. 不要直接在压缩包预览窗口内双击 `MaaPetit.exe`，也不要把文件夹放进 `C:\Program Files`、`C:\Windows` 等受系统权限保护的目录，以免配置文件因权限不足无法保存。
 
 ## Visual C++ 运行库准备
 

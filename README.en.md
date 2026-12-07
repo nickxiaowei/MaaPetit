@@ -19,7 +19,9 @@ Built on MaaFramework and local vision models for *Petit Planet*: daily reward c
 
 Powered by [MaaFramework](https://github.com/MaaXYZ/MaaFramework) & [MXU](https://github.com/MistEO/MXU)
 
-[Website](https://maapetit.com) · [Download Latest](https://github.com/architect9331/MaaPetit/releases) · [Documentation](docs/en-us/README.md) · [User Manual](docs/en-us/manual/README.md) · [Changelog](CHANGELOG.md) · [Build Guide](docs/en-us/develop/build.md)
+This fork disables in-app updates. Get a build from the fork’s GitHub Actions page or sync the source and build the full package. The release download links below point to the upstream project. [GitHub Actions](https://github.com/nickxiaowei/MaaPetit/actions) · [Build guide](docs/en-us/develop/build.md)
+
+[Website](https://maapetit.com) · [Upstream Downloads](https://github.com/architect9331/MaaPetit/releases) · [Documentation](docs/en-us/README.md) · [User Manual](docs/en-us/manual/README.md) · [Changelog](CHANGELOG.md) · [Build Guide](docs/en-us/develop/build.md)
 
 </div>
 
@@ -31,14 +33,14 @@ Go to [Releases](https://github.com/architect9331/MaaPetit/releases) and downloa
 
 [Already have a MirrorChyan CDK? Fast download via MirrorChyan ->](https://mirrorchyan.com/zh/projects?rid=MaaPetit&source=maapetit_readme)
 
-See [Quick Start & Install](docs/en-us/manual/quick-start.md) and [Connection, Display & HDR](docs/en-us/manual/connection.md) to pick your display profile (`16:9 Windowed` or `16:10 Fullscreen`), configure Windows HDR capture compatibility, and verify keybinds. Incremental updates are supported via MirrorChyan and GitHub (including custom mirrors).
+See [Quick Start & Install](docs/en-us/manual/quick-start.md) and [Connection, Display & HDR](docs/en-us/manual/connection.md) to pick your display profile (`16:9 Windowed` or `16:10 Fullscreen`), configure Windows HDR capture compatibility, and verify keybinds.
 
 ## Features at a Glance
 
 - 📅 **Daily Claims & Rewards**: One-click claiming for Mailbox, Event Center check-ins & rewards, Loomi Footprints, Encyclopedia, Galactic Bazaar daily social rewards, and gift codes. Supports automatic game launch/close and background execution for UI-only claim tasks.
 - 🗺️ **3D Auto-Navigation**: Tracks map beacons to steer, sprint, vault over low obstacles, and climb pier stairs automatically, travelling to Elsasani for the Galactic Bazaar or running straight to any specified Neighbor.
 - 🎣 **Multi-Scenario Auto-Fishing & Radiant Report**:
-  - **Coastal Patrol Fishing**: Built-in offline ONNX vision detects ocean water, wooden piers, and ordinary/golden-rim fish across day, dusk, night, and Windows HDR; sprints along open shoreline, glides around piers, filters by *All / Golden-Rim Priority / Golden-Rim Only*, executes smooth 180-degree turns at dead ends, and uses `M`-map localization to return to the sea if pushed inland.
+  - **Coastal Patrol Fishing**: Built-in offline ONNX vision detects ocean water, wooden piers, and ordinary/golden-rim fish across day, dusk, night, and Windows HDR; sprints along open shoreline, glides around piers, filters by *All / Golden-Rim Priority / Golden-Rim Only*, executes smooth 180-degree turns at dead ends, and scans the horizon to return to the sea when pushed off the shore, with map localization as a fallback.
   - **Bazaar Bridge Fishing**: Patrols all four corners of the Galactic Bazaar arch bridge in an H-shaped route with canal-tuned fish detection, **Avoid Stealing Fish** (yields occupied corners immediately), and real-time bobber-drift retraction.
   - **Spot Auto-Fishing**: Locks the landing reticle onto fish shadows in rivers, ponds, or pools, reels with red-line anti-snap protection, runs a safe `Z` pre-check before eating at `0` stamina, and tracks purple, gold, golden-rim, and **Radiant** catches in the **Statistics & Fishing Report**.
 - 🍲 **Safe Auto-Cooking**: Batch-cooks selected recipes at a stove without touching the quantity slider, backed by two-frame ingredient slot rarity verification and instant cancellation if a high-quality purple/gold confirmation prompt appears.
@@ -47,7 +49,7 @@ See [Quick Start & Install](docs/en-us/manual/quick-start.md) and [Connection, D
 - 🌸 **Flower Hybrid Workbench**: Covers all 14 flower families (93 colors) with multi-generation breeding trees, a dual-constraint layout solver (`4` to `300` plants, paintable terrain obstacles, strict anti-cross-contamination, and next-day bud distribution estimates), and local collection tracking.
 - 🍳 **Cooking Recipe Workbench**: Indexes all 165 dishes (44 Simple, 43 Signature, 32 Banquet, 9 Free Cook, 25 Secret, 8 Miracle Feast, and 4 Mystery) with buff trigger rates, base Dough prices, a wide two-column Pantry Matcher with automatic parent-category inference, and local collection tracking.
 - 📚 **Neighbors, Creatures & Starsea Handbooks**: Browse 10 neighbors, 317 creatures, and 45 Starsea islands offline with an interactive star map, cross-handbook links, and local collection progress tracking.
-- 🖥️ **HDR Capture, Themes & Local MCP**: Windows WGC FP16 + GPU tone-mapped HDR compatibility (`50%` to `150%` live brightness compensation), Light/Dark themes with 8 built-in accent presets, server-timezone `06:00` reset and market timers, local Web UI (`12701`), scheduled runs, webhooks, and a zero-cloud local stdio MCP server (`ai/mcp_server.py`) for Claude Code and Codex.
+- 🖥️ **HDR Capture, Themes & Local MCP**: Windows WGC FP16 + GPU tone-mapped HDR compatibility (`50%` to `150%` live brightness compensation), Light/Dark themes with 8 built-in accent presets, server-timezone `06:00` reset and market timers, scheduled runs, webhooks, and a zero-cloud local stdio MCP server (`python -m maapetit.mcp`) for Claude Code and Codex.
 
 ![MaaPetit main interface: daily tasks, quick workbenches, resident assist, and live logs](docs/images/overview-light.png)
 

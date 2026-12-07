@@ -1,9 +1,7 @@
 """Low-frequency, UID-masked coastal scene sampler for improving weather & fish vision.
 
-Registration-free helper module safe to import from task actions. Uploads strictly
-require user opt-in (`PI_MAAPETIT_COASTAL_SAMPLES=1`), release build (`PI_MAAPETIT_DEV_MODE!=1`),
-and a valid HTTPS collector URL (`PI_MAAPETIT_COASTAL_UPLOAD_URL`). Bottom-right UID is
-always masked via `diagnostics.diagnostic_image(frame, full_frame=True)` before encoding.
+Uploads require recorded consent, a release build, and an HTTPS collector.
+Only full-frame captures with supported geometry are encoded with a UID mask.
 """
 
 from __future__ import annotations
@@ -26,9 +24,11 @@ import numpy as np
 from maapetit.agent.diagnostics import diagnostic_image
 from maapetit.paths import app_root
 
+from maapetit.agent.client_config import mxu_config
+
 ROOT = app_root()
-DAILY_SAMPLE_LIMIT = 10
-DAILY_ROUTINE_LIMIT = 4
+DAILY_SAMPLE_LIMIT = 5
+DAILY_ROUTINE_LIMIT = 2
 JPEG_QUALITY = 82
 UPLOAD_TIMEOUT_SEC = 8.0
 LIGHTING_SHIFT_INTERVAL_SEC = 900.0
@@ -380,6 +380,20 @@ def _current_app_version() -> str:
     return os.environ.get("PI_MAAPETIT_APP_VERSION", "").strip()[:32]
 
 
+def coastal_telemetry_allowed() -> bool:
+    if (os.environ.get("PI_MAAPETIT_COASTAL_SAMPLES") != "1"
+            or os.environ.get("PI_MAAPETIT_DEV_MODE") == "1"):
+        return False
+    try:
+        config = mxu_config(ROOT)
+    except (OSError, ValueError):
+        return False
+    settings = config.get("settings") if isinstance(config, dict) else None
+    return (isinstance(settings, dict)
+            and settings.get("telemetryConsentConfirmed") is True
+            and settings.get("helpImproveCoastalSamples") is True)
+
+
 def _load_quota_state(path: Path, *, version: str | None = None) -> dict:
     today = datetime.date.today().isoformat()
     cur_ver = _current_app_version() if version is None else str(version).strip()[:32]
@@ -390,9 +404,7 @@ def _load_quota_state(path: Path, *, version: str | None = None) -> dict:
             if len(client_id) != 12 or any(c not in "0123456789abcdef" for c in client_id):
                 client_id = secrets.token_hex(6)
             stored_ver = str(raw.get("version") or "").strip()[:32]
-            same_day = raw.get("date") == today
-            same_version = (not cur_ver) or (stored_ver == cur_ver)
-            if same_day and same_version:
+            if raw.get("date") == today:
                 count = max(0, int(raw.get("count", 0)))
             else:
                 count = 0
@@ -511,7 +523,7 @@ def _upload_masked_frame(
     env_cache: dict | None = None,
 ) -> None:
     try:
-        masked, masked_box = diagnostic_image(frame, full_frame=True)
+        masked, masked_box = diagnostic_image(frame, full_frame=True, strict_geometry=True)
         if masked is None or masked.size == 0 or not masked_box:
             return
         ok, buf = cv2.imencode(".jpg", masked, [int(cv2.IMWRITE_JPEG_QUALITY), JPEG_QUALITY])
@@ -549,7 +561,7 @@ def _upload_masked_frame(
                 if k not in _PROTECTED_META_KEYS:
                     enriched[k] = v
         payload = embed_sample_metadata(payload, enriched)
-        if not payload or len(payload) > 512 * 1024:
+        if not payload or len(payload) > 512 * 1024 or not coastal_telemetry_allowed():
             return
         req = urllib.request.Request(
             url,
@@ -621,6 +633,8 @@ class CoastalSampleCollector:
         if self._event_counts.get(throttle_key, 0) >= max_per_run:
             return False
         if cooldown_s > 0.0 and now - self._last_event_at.get(throttle_key, 0.0) < cooldown_s:
+            return False
+        if not coastal_telemetry_allowed():
             return False
 
         bucket, mean_v, warm_diff = _scene_lighting_metrics(frame)

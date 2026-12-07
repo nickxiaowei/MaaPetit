@@ -17,7 +17,7 @@ MaaPetit/
 |-- src/maapetit/             # Python 3.12 包：paths.py、mcp.py 与 agent/（动作、视觉、寻路、ONNX）
 |-- client/
 |   |-- src/                  # React 19 + TypeScript + Zustand 桌面与 Web 共用前端
-|   `-- src-tauri/            # Rust 宿主（mxu）、HDR WGC 色调映射控制器、Axum Web 服务
+|   `-- src-tauri/            # Rust 宿主（mxu）、HDR WGC 色调映射控制器
 |-- ai/                       # 用户首次配置引导技能（skills/maapetit-setup/）与弃用 mcp_server.py 垫片
 |-- build/                    # 运行时依赖锁、OCR 模型哈希锁与在线更新镜像配置
 |-- scripts/                  # PowerShell 构建入口、源码校验、增量补丁与发布同步脚本
@@ -46,7 +46,7 @@ MaaPetit/
 
 按你要处理的具体工作选择对应文档：
 
-- **理清进程边界、HDR 截图管线、Web 远程服务与隐私脱敏规则**：先读 [系统架构](architecture.md)。
+- **理清进程边界、HDR 截图管线与隐私脱敏规则**：先读 [系统架构](architecture.md)。
 - **在本地搭环境、编译前端或热更新根目录 `MaaPetit.exe`**：阅读 [本地构建与打包](build.md)。
 - **新增自动化任务、编写 Python 自定义动作、调用寻路或 ONNX 模型**：阅读 [Agent 扩展开发](custom-agent.md)，并配合查阅 [Interface 与任务配置](../protocol/interface-schema.md) 及 [Pipeline 与模型约定](../protocol/pipeline-schema.md)。
 - **运行本地单元测试、排查 CI 失败、了解发版与增量补丁机制**：阅读 [测试、CI 与发布](testing-and-ci.md)。

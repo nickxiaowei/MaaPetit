@@ -1156,7 +1156,7 @@ class RedeemCodesAction(CustomAction):
                         if runtime.click_text("前往兑换", roi=REDEEM_GO_ROI, post_delay=0.65) is None:
                             runtime.click(REDEEM_GO_FALLBACK[0], REDEEM_GO_FALLBACK[1], post_delay=0.65)
                         if runtime.wait_for_text(("请输入兑换码", "输入兑换码"), roi=REDEEM_MODAL_TITLE_ROI, timeout=3.5) is None:
-                            runtime.log(f"第 {idx} 个兑换码（{code}）未弹出输入框，跳过。")
+                            runtime.log(f"第 {idx} 个兑换码未弹出输入框，跳过。")
                             continue
                         modal_open = True
                 else:
@@ -1194,7 +1194,8 @@ class RedeemCodesAction(CustomAction):
                             succeeded += 1
                         if _is_terminal_redeem_message(msg_text):
                             _mark_redeem_code_done(code)
-                        runtime.log(f"兑换码 {code}：{msg_text or '已提交'}", detail=True)
+                        result = re.sub(re.escape(code), "<已遮盖>", msg_text, flags=re.IGNORECASE)
+                        runtime.log(f"第 {idx} 个兑换码：{result or '已提交'}", detail=True)
                         if runtime.click_text("确认", roi=REDEEM_CONFIRM_ROI, post_delay=0.65, exact=True) is None:
                             runtime.click(REDEEM_CONFIRM_FALLBACK[0], REDEEM_CONFIRM_FALLBACK[1], post_delay=0.65)
                         modal_open = False
@@ -1206,14 +1207,15 @@ class RedeemCodesAction(CustomAction):
                         msg_text = " ".join(h.text.strip() for h in err_hits if h.text.strip())
                         if _is_terminal_redeem_message(msg_text):
                             _mark_redeem_code_done(code)
-                        runtime.log(f"兑换码 {code}：{msg_text or '内联提示失败'}", detail=True)
+                        result = re.sub(re.escape(code), "<已遮盖>", msg_text, flags=re.IGNORECASE)
+                        runtime.log(f"第 {idx} 个兑换码：{result or '内联提示失败'}", detail=True)
                         resolved = True
                         break
 
                     runtime.sleep(0.35)
 
                 if not resolved:
-                    runtime.log(f"兑换码 {code} 未检测到结果提示，继续下一个。", detail=True)
+                    runtime.log(f"第 {idx} 个兑换码未检测到结果提示，继续下一个。", detail=True)
         finally:
             _restore_borrowed_clipboard()
 

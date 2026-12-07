@@ -1,32 +1,20 @@
 //! Task-scoped diagnostic evidence construction.
 //!
-//! The caller records file boundaries when a MaaFramework SavedTask starts. If that
-//! task later fails, this module reads bounded log tails for Sentry Logs and packages
-//! only images newly written to `on_error/` as an attachment. It deliberately excludes
-//! configuration, `vision/`, crash dumps, and a standalone manifest.
+//! Attach supported, redacted screenshots newly written to `on_error/` after a task starts.
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
-/// Include a little context immediately before the task-start offset.
-const LOG_PRELUDE_BYTES: u64 = 64 * 1024;
-/// Bound the selected screenshots before building an attachment. PNG and JPEG data
-/// is already compressed, so the ZIP stores entries verbatim and stays near this cap.
 const MAX_IMAGE_RAW_BYTES: u64 = 5 * 1024 * 1024;
 /// The Rust Sentry SDK stores an attachment in a `Vec<u8>`, so also bound the final
 /// ZIP allocation. ZIP metadata can push a raw selection just below the cap over it.
 const MAX_IMAGE_BUNDLE_BYTES: usize = 5 * 1024 * 1024;
-/// Structured diagnostic logs have their own bounded budget and are independent
-/// from screenshot attachment sampling.
-const MAX_LOG_RAW_BYTES: u64 = 1024 * 1024;
-const MAX_LOG_FILE_BYTES: u64 = 512 * 1024;
-const MAX_LOG_FILES: usize = 128;
 const MAX_IMAGE_FILES: usize = 128;
 /// Bound directory walking independently from file sizes. Limit hits are carried
 /// into the Sentry event as diagnostic warnings.
@@ -39,7 +27,6 @@ const MTIME_TOLERANCE: Duration = Duration::from_secs(2);
 pub struct TaskEvidenceStart {
     root: PathBuf,
     started_at: SystemTime,
-    log_lengths: BTreeMap<PathBuf, u64>,
     existing_images: BTreeMap<PathBuf, FileStamp>,
     warnings: Vec<String>,
 }
@@ -53,7 +40,6 @@ pub struct RouteTelemetryStart {
 
 #[derive(Debug)]
 pub struct TaskEvidenceSelection {
-    logs: Vec<LogSlice>,
     images: Vec<ImageEntry>,
     warnings: Vec<String>,
     image_root: PathBuf,
@@ -71,17 +57,8 @@ pub struct TaskImageRefresh {
 }
 
 #[derive(Debug)]
-struct LogSlice {
-    source: File,
-    archive_name: String,
-    start: u64,
-    end: u64,
-}
-
-#[derive(Debug)]
 struct ImageEntry {
     source: File,
-    source_path: PathBuf,
     archive_name: String,
     len: u64,
     stamp: FileStamp,
@@ -91,22 +68,6 @@ struct ImageEntry {
 struct FileStamp {
     len: u64,
     modified: Option<SystemTime>,
-}
-
-#[derive(Debug)]
-pub struct DiagnosticLog {
-    pub source: String,
-    pub kind: &'static str,
-    pub content: String,
-    pub raw_bytes: u64,
-}
-
-#[derive(Debug, Default)]
-pub struct DiagnosticLogs {
-    pub entries: Vec<DiagnosticLog>,
-    pub selected_raw_bytes: u64,
-    pub truncated: bool,
-    pub warnings: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -154,7 +115,6 @@ pub fn capture_task_start(root: &Path) -> TaskEvidenceStart {
     // on_error image while the directory is being walked; it must not be treated as
     // predating the task merely because discovery took time.
     let started_at = SystemTime::now();
-    let mut log_lengths = BTreeMap::new();
     let mut existing_images = BTreeMap::new();
     let (files, warnings) = discover_files(root);
 
@@ -172,17 +132,12 @@ pub fn capture_task_start(root: &Path) -> TaskEvidenceStart {
                     existing_images.insert(relative.to_path_buf(), stamp);
                 }
             }
-        } else if is_log_file(relative) {
-            if let Ok(metadata) = path.metadata() {
-                log_lengths.insert(relative.to_path_buf(), metadata.len());
-            }
         }
     }
 
     TaskEvidenceStart {
         root: root.to_path_buf(),
         started_at,
-        log_lengths,
         existing_images,
         warnings,
     }
@@ -284,13 +239,16 @@ pub fn read_route_telemetry_records(start: &RouteTelemetryStart) -> Vec<serde_js
     records
 }
 
-/// Freeze log boundaries and already-visible screenshots as soon as the outer
+/// Freeze already-visible screenshots as soon as the outer
 /// SavedTask reaches its terminal callback. A bounded, epoch-checked screenshot
 /// refresh may replace or extend the image selection afterward.
 pub fn capture_task_end(start: TaskEvidenceStart) -> TaskEvidenceSelection {
-    let (logs, images, warnings) = select_entries(&start);
+    let (images, mut warnings) =
+        select_images(&start.root, start.started_at, &start.existing_images);
+    warnings.extend(start.warnings);
+    warnings.sort();
+    warnings.dedup();
     TaskEvidenceSelection {
-        logs,
         images,
         warnings,
         image_root: start.root,
@@ -337,62 +295,6 @@ pub fn apply_task_image_refresh(selection: &mut TaskEvidenceSelection, refresh: 
     selection.warnings.dedup();
 }
 
-/// Read bounded log tails from an already-frozen task selection.
-///
-/// Each file contributes at most 512 KiB and all files share a 1 MiB budget. The
-/// tail of every selected range is retained because failure details are normally
-/// emitted last. Limit hits are exposed through `truncated`.
-pub fn build_diagnostic_logs(selection: &mut TaskEvidenceSelection) -> DiagnosticLogs {
-    selection.logs.sort_by(|left, right| {
-        log_priority(&left.archive_name)
-            .cmp(&log_priority(&right.archive_name))
-            .then_with(|| left.archive_name.cmp(&right.archive_name))
-    });
-
-    let mut result = DiagnosticLogs {
-        warnings: std::mem::take(&mut selection.warnings),
-        ..Default::default()
-    };
-    for entry in &mut selection.logs {
-        let remaining_budget = MAX_LOG_RAW_BYTES.saturating_sub(result.selected_raw_bytes);
-        if remaining_budget == 0 {
-            result.truncated = true;
-            break;
-        }
-
-        let selected_len = entry.end.saturating_sub(entry.start);
-        let read_len = selected_len.min(MAX_LOG_FILE_BYTES).min(remaining_budget);
-        if read_len == 0 {
-            continue;
-        }
-        let read_start = entry.end.saturating_sub(read_len);
-        match read_log_slice(entry, read_start, read_len) {
-            Ok(bytes) if !bytes.is_empty() => {
-                let content = String::from_utf8_lossy(&bytes)
-                    .trim_matches('\0')
-                    .to_string();
-                if content.trim().is_empty() {
-                    continue;
-                }
-                result.selected_raw_bytes =
-                    result.selected_raw_bytes.saturating_add(bytes.len() as u64);
-                result.truncated |= read_len < selected_len;
-                result.entries.push(DiagnosticLog {
-                    source: entry.archive_name.clone(),
-                    kind: log_kind(&entry.archive_name),
-                    content,
-                    raw_bytes: bytes.len() as u64,
-                });
-            }
-            Ok(_) => {}
-            Err(error) => result
-                .warnings
-                .push(format!("read_log_failed:{}:{error}", entry.archive_name)),
-        }
-    }
-    result
-}
-
 /// Build a screenshots-only ZIP attachment from an already-frozen task selection.
 pub fn build_image_bundle(
     mut selection: TaskEvidenceSelection,
@@ -416,12 +318,35 @@ pub fn build_image_bundle(
 
     let cursor = Cursor::new(Vec::new());
     let mut archive = ZipWriter::new(cursor);
-    // PNG/JPEG payloads are already compressed. Deflating them again costs CPU and
+    // PNG payloads are already compressed. Deflating them again costs CPU and
     // commonly makes screenshots slightly larger, while Sentry bills final bytes.
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
 
+    let mut image_count = 0;
     for entry in &mut selection.images {
-        write_image(&mut archive, entry, options)?;
+        let mut bytes = Vec::new();
+        let mut selected = (&mut entry.source).take(entry.len);
+        if let Err(error) = selected.read_to_end(&mut bytes) {
+            log::debug!("could not read diagnostic screenshot: {error}");
+            continue;
+        }
+        let sanitized = match super::diagnostic_images::sanitize_png(&bytes) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                log::debug!("skipped diagnostic screenshot: {error}");
+                continue;
+            }
+        };
+        image_count += 1;
+        archive
+            .start_file(format!("screenshot-{image_count}.png"), options)
+            .map_err(|error| ImageBundleError::Io(format!("start ZIP entry: {error}")))?;
+        archive
+            .write_all(&sanitized)
+            .map_err(|error| ImageBundleError::Io(format!("write ZIP entry: {error}")))?;
+    }
+    if image_count == 0 {
+        return Err(ImageBundleError::NoEvidence);
     }
 
     let buffer = archive
@@ -438,123 +363,10 @@ pub fn build_image_bundle(
     Ok(ImageBundle {
         buffer,
         filename: format!("mxu-task-failure-{run_id}-{maa_task_id}-screenshots.zip"),
-        image_count: selection.images.len(),
+        image_count,
         selected_raw_bytes,
-        warnings: Vec::new(),
+        warnings: selection.warnings,
     })
-}
-
-fn select_entries(start: &TaskEvidenceStart) -> (Vec<LogSlice>, Vec<ImageEntry>, Vec<String>) {
-    let mut logs = Vec::new();
-    let mut images = Vec::new();
-    let (files, discovery_warnings) = discover_files(&start.root);
-    let mut warnings = start.warnings.clone();
-    warnings.extend(discovery_warnings);
-
-    for path in files {
-        let Some(relative) = safe_relative_path(&start.root, &path) else {
-            continue;
-        };
-        let Some(archive_name) = normalize_archive_path(relative) else {
-            continue;
-        };
-        // Open the selected generation at the terminal callback. The background
-        // compressor must never resolve this path again because rotation may make
-        // it point at a different file.
-        let Ok(source) = File::open(&path) else {
-            continue;
-        };
-        let Ok(metadata) = source.metadata() else {
-            continue;
-        };
-
-        if is_on_error_image(relative) {
-            if images.len() >= MAX_IMAGE_FILES {
-                push_warning(
-                    &mut warnings,
-                    &format!("image_file_limit_reached:{MAX_IMAGE_FILES}"),
-                );
-                continue;
-            }
-            if !should_include_image(
-                relative,
-                &metadata,
-                start.started_at,
-                &start.existing_images,
-            ) {
-                continue;
-            }
-            let stamp = file_stamp(&metadata);
-            images.push(ImageEntry {
-                source,
-                source_path: path,
-                archive_name,
-                len: stamp.len,
-                stamp,
-            });
-            continue;
-        }
-
-        if !is_log_file(relative) {
-            continue;
-        }
-        if logs.len() >= MAX_LOG_FILES {
-            push_warning(
-                &mut warnings,
-                &format!("log_file_limit_reached:{MAX_LOG_FILES}"),
-            );
-            continue;
-        }
-
-        let end = metadata.len();
-        let Some(previous_len) = start.log_lengths.get(relative).copied() else {
-            if !modified_during_task(&metadata, start) || end == 0 {
-                continue;
-            }
-            warnings.push(format!("new_log_included_whole:{archive_name}"));
-            logs.push(LogSlice {
-                source,
-                archive_name,
-                start: 0,
-                end,
-            });
-            continue;
-        };
-
-        if end > previous_len {
-            logs.push(LogSlice {
-                source,
-                archive_name,
-                start: previous_len.saturating_sub(LOG_PRELUDE_BYTES),
-                end,
-            });
-        } else if end == previous_len && end > 0 && modified_during_task(&metadata, start) {
-            // The task may have emitted its complete failure log while the start
-            // snapshot was still walking the directory. Preserve a bounded tail
-            // instead of interpreting an unchanged post-snapshot length as empty.
-            warnings.push(format!("log_changed_during_start_snapshot:{archive_name}"));
-            logs.push(LogSlice {
-                source,
-                archive_name,
-                start: end.saturating_sub(LOG_PRELUDE_BYTES),
-                end,
-            });
-        } else if end < previous_len && modified_during_task(&metadata, start) && end > 0 {
-            warnings.push(format!("rotated_log_included_whole:{archive_name}"));
-            logs.push(LogSlice {
-                source,
-                archive_name,
-                start: 0,
-                end,
-            });
-        }
-    }
-
-    logs.sort_by(|left, right| left.archive_name.cmp(&right.archive_name));
-    images.sort_by(|left, right| left.archive_name.cmp(&right.archive_name));
-    warnings.sort();
-    warnings.dedup();
-    (logs, images, warnings)
 }
 
 fn select_images(
@@ -577,14 +389,16 @@ fn select_images(
         let source = match File::open(&path) {
             Ok(source) => source,
             Err(error) => {
-                warnings.push(format!("open_image_failed:{archive_name}:{error}"));
+                log::debug!("could not open diagnostic screenshot: {error}");
+                push_warning(&mut warnings, "open_image_failed");
                 continue;
             }
         };
         let metadata = match source.metadata() {
             Ok(metadata) => metadata,
             Err(error) => {
-                warnings.push(format!("read_image_metadata_failed:{archive_name}:{error}"));
+                log::debug!("could not inspect diagnostic screenshot: {error}");
+                push_warning(&mut warnings, "read_image_metadata_failed");
                 continue;
             }
         };
@@ -601,7 +415,6 @@ fn select_images(
         let stamp = file_stamp(&metadata);
         images.push(ImageEntry {
             source,
-            source_path: path,
             archive_name,
             len: stamp.len,
             stamp,
@@ -632,40 +445,6 @@ fn file_stamp(metadata: &std::fs::Metadata) -> FileStamp {
         len: metadata.len(),
         modified: metadata.modified().ok(),
     }
-}
-
-fn read_log_slice(entry: &mut LogSlice, start: u64, len: u64) -> Result<Vec<u8>, io::Error> {
-    entry.source.seek(SeekFrom::Start(start))?;
-    let mut selected = (&mut entry.source).take(len);
-    let mut bytes = Vec::with_capacity(len.min(usize::MAX as u64) as usize);
-    selected.read_to_end(&mut bytes)?;
-    Ok(bytes)
-}
-
-fn write_image<W: Write + Seek>(
-    archive: &mut ZipWriter<W>,
-    entry: &mut ImageEntry,
-    options: SimpleFileOptions,
-) -> Result<(), ImageBundleError> {
-    let mut selected = (&mut entry.source).take(entry.len);
-    let mut bytes = Vec::new();
-    selected.read_to_end(&mut bytes).map_err(|error| {
-        ImageBundleError::Io(format!("read attachment [{}]: {error}", entry.archive_name))
-    })?;
-    if entry.archive_name.to_ascii_lowercase().ends_with(".png") {
-        bytes = super::diagnostic_images::sanitize_png(&bytes)
-            .map_err(|error| ImageBundleError::Io(format!("sanitize screenshot: {error}")))?;
-    }
-    archive
-        .start_file(&entry.archive_name, options)
-        .map_err(|error| ImageBundleError::Io(format!("start ZIP entry: {error}")))?;
-    archive.write_all(&bytes).map_err(|error| {
-        ImageBundleError::Io(format!(
-            "write attachment [{}]: {error}",
-            entry.source_path.display()
-        ))
-    })?;
-    Ok(())
 }
 
 fn discover_files(root: &Path) -> (Vec<PathBuf>, Vec<String>) {
@@ -777,46 +556,6 @@ fn first_component_is(path: &Path, expected: &str) -> bool {
         .is_some_and(|value| value.eq_ignore_ascii_case(expected))
 }
 
-fn is_log_file(relative: &Path) -> bool {
-    if first_component_is(relative, "on_error") || first_component_is(relative, "vision") {
-        return false;
-    }
-    relative
-        .file_name()
-        .and_then(|name| name.to_str())
-        .map(str::to_ascii_lowercase)
-        .is_some_and(|name| name.ends_with(".log") || name.contains(".log."))
-}
-
-fn log_priority(path: &str) -> u8 {
-    let file_name = Path::new(path)
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if first_component_is(Path::new(path), "messages") {
-        0
-    } else if file_name.starts_with("maafw.log") {
-        1
-    } else if file_name.starts_with("maa.log") {
-        2
-    } else if file_name.starts_with("mxu") || file_name.starts_with("log-") {
-        3
-    } else {
-        4
-    }
-}
-
-fn log_kind(path: &str) -> &'static str {
-    match log_priority(path) {
-        0 => "agent",
-        1 => "maafw",
-        2 => "maa",
-        3 => "mxu",
-        _ => "other",
-    }
-}
-
 fn is_on_error_image(relative: &Path) -> bool {
     if !first_component_is(relative, "on_error") {
         return false;
@@ -825,11 +564,7 @@ fn is_on_error_image(relative: &Path) -> bool {
         .extension()
         .and_then(|extension| extension.to_str())
         .map(str::to_ascii_lowercase)
-        .is_some_and(|extension| matches!(extension.as_str(), "png" | "jpg" | "jpeg"))
-}
-
-fn modified_during_task(metadata: &std::fs::Metadata, start: &TaskEvidenceStart) -> bool {
-    modified_since(metadata, start.started_at)
+        .is_some_and(|extension| extension == "png")
 }
 
 fn modified_since(metadata: &std::fs::Metadata, started_at: SystemTime) -> bool {

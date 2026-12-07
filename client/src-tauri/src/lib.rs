@@ -4,7 +4,6 @@ pub mod mouse_guard;
 mod mxu_actions;
 pub mod screenshot_service;
 mod tray;
-mod web_server;
 pub mod ws_broadcast;
 
 use commands::{AppConfigState, MaaState};
@@ -116,55 +115,7 @@ pub fn run() {
                 )
                 .map_err(std::io::Error::other)?,
             );
-            app.manage(aggregator.clone());
-
-            // 启动 HTTP Web 服务器（后台 tokio 任务，不阻塞 Tauri 启动）
-            {
-                let maa_clone = maa_state.clone();
-                let cfg_clone = app_config.clone();
-                let ws_clone = ws_broadcast.clone();
-                let aggregator_clone = aggregator.clone();
-                let app_handle = app.handle().clone();
-
-                let settings = app_config.config.lock().unwrap();
-                let settings_obj = settings.get("settings");
-
-                let web_server_enabled = settings_obj
-                    .and_then(|s| s.get("webServerEnabled"))
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-
-                let allow_lan_access = settings_obj
-                    .and_then(|s| s.get("allowLanAccess"))
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-
-                let web_port = settings_obj
-                    .and_then(|s| s.get("webServerPort"))
-                    .and_then(|v| v.as_u64())
-                    .and_then(|v| u16::try_from(v).ok())
-                    .filter(|&p| p > 0)
-                    .unwrap_or(web_server::DEFAULT_PORT);
-
-                web_server::set_web_server_enabled(web_server_enabled);
-
-                drop(settings);
-
-                if web_server_enabled {
-                    tauri::async_runtime::spawn(async move {
-                        web_server::start_web_server(
-                            cfg_clone,
-                            maa_clone,
-                            app_handle,
-                            ws_clone,
-                            aggregator_clone,
-                            web_port,
-                            allow_lan_access,
-                        )
-                        .await;
-                    });
-                }
-            }
+            app.manage(aggregator);
 
             // 启动时异步清理 cache/old 目录（更新残留的旧文件），不阻塞应用启动
             if let Ok(data_dir) = commands::get_data_dir() {
@@ -304,7 +255,6 @@ pub fn run() {
             commands::storage_cleanup::clear_unused_webview2_runtime,
             commands::file_ops::get_cwd,
             commands::file_ops::check_exe_path,
-            commands::file_ops::set_executable,
             commands::file_ops::export_logs,
             // 状态查询命令
             commands::state::maa_get_instance_state,
@@ -313,26 +263,11 @@ pub fn run() {
             commands::state::push_log,
             commands::state::get_all_logs,
             commands::state::clear_instance_logs,
-            // 凭据与 MirrorChyan 更新命令（secret 只存在系统凭据库）
+            // 凭据管理（secret 只存在系统凭据库）
             commands::credential::set_credential,
             commands::credential::delete_credential,
             commands::credential::credential_status,
-            commands::mirrorchyan::check_mirrorchyan_update,
-            // 更新安装命令
-            commands::update::begin_update_install,
-            commands::update::end_update_install,
-            commands::update::extract_zip,
-            commands::update::check_changes_json,
-            commands::update::apply_incremental_update,
-            commands::project_patch::apply_project_patch,
-            commands::update::apply_full_update,
-            commands::update::cleanup_extract_dir,
-            commands::update::fallback_update,
-            commands::update::move_file_to_old,
-            commands::update::cleanup_update_artifacts,
-            // 下载命令
-            commands::download::get_github_release_by_version,
-            commands::download::get_github_releases,
+            // VC++ 运行库下载
             commands::download::download_file,
             commands::download::cancel_download,
             // 外部通知命令
@@ -365,8 +300,6 @@ pub fn run() {
             commands::system::get_arch,
             commands::system::get_os,
             commands::system::get_system_info,
-            commands::system::get_web_server_port,
-            commands::system::get_local_lan_ip,
             commands::system::get_webview2_dir,
             // 托盘相关命令
             commands::tray::set_minimize_to_tray,

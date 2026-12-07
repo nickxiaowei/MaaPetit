@@ -1,6 +1,6 @@
 # Settings, Themes & Updates
 
-Click the gear icon in the top-right title bar to configure appearance themes, in-game keybinds, global hotkeys, local web control, online incremental updates, and diagnostic privacy options.
+Click the gear icon in the top-right title bar to configure appearance themes, in-game keybinds, global hotkeys, and diagnostic privacy options.
 
 ## Appearance & 8 Accent Palettes
 
@@ -40,26 +40,18 @@ Configure client shortcuts under **Settings -> Hotkeys**:
 | **Toggle Resident Assist** | `F9` | Global hotkey; also accepts modifier combos and `Mouse Side 1`, `Mouse Side 2`, or `Middle Click` |
 | **Global hotkeys** | Off | When enabled, triggers **Start Tasks** even while MaaPetit is unfocused |
 
-## General & Local Web Server (`12701`)
+## General
 
 - **Startup & Tray** (`Settings -> General`): Configure **Minimize to tray on close**, **Launch at startup**, **Auto-execute on startup** (with optional **Also auto-execute on manual launch**), **Show Option Preview**, **Confirm delete actions**, **Clear Log Panel on Launch**, **Run Result Webhook**, **HDR Capture Compatibility (Windows)** (see [Connection, Display & HDR](connection.md)), and **Reset Window Layout**.
-- **Web Server** (`Settings -> Web Server`): MaaPetit embeds a local HTTP and WebSocket server that is **disabled by default**. Enable it manually in Settings when needed; once enabled, it listens on port **`12701`** by default (stepping up to `12702+` if `12701` is busy) and binds to `127.0.0.1`. Turning on **Allow LAN Access** binds `0.0.0.0` (restart required) so you can view live logs, inspect fishing statistics, and start or stop tasks from a phone or another browser on your local network.
 
-> [!CAUTION]
-> The local Web Server is intended for trusted home networks only and does not add an external password layer. Keep **Allow LAN Access** disabled on public Wi-Fi and never expose port `12701` directly to the public internet.
+## Updating this fork
 
-## Online Incremental Updates & Proxy
-
-MaaPetit keeps automatic updates always enabled: new releases are checked and downloaded automatically, then installed and restarted once no task or resident assist is running. Open **Settings -> Update** and switch between the **Stable** and **Beta** channels to control update frequency and stability:
-
-- **MirrorChyan CDN**: Enter an optional **MirrorChyan CDK** to download small incremental `.patch.zip` updates over MirrorChyan's accelerated CDN.
-- **GitHub & Custom Mirrors**: Without a CDK, free updates automatically race built-in mirror routes against direct GitHub downloads and pick the fastest link. You can also list your own prefixes under **Custom GitHub Mirrors (Optional)** (and optionally enable **Skip speed test and use custom mirrors only**). Official SHA-256 hash verification applies to every download regardless of route.
-- **Network Proxy**: Supports HTTP and SOCKS5 proxies (for example `http://127.0.0.1:7890`) for GitHub update checks when no MirrorChyan CDK is configured.
+In-app updates are disabled. Sync the source with Git and rebuild the full package. [Build guide](../develop/build.md)
 
 ## Logs, Privacy & Optional Diagnostics
 
 - **Export, Storage & Cache Cleanup** (`Settings -> Debug`): Click **Export Logs** to pack recent runtime logs and failure screenshots into a single `.zip` archive (capped at `24.5 MB`) ready to attach to a bug report. MaaPetit enables 7-day log retention, per-directory storage caps, and automatic startup cleanup of rebuildable WebView cache and orphaned update packages by default; you can inspect per-directory disk usage, adjust retention days, or clear logs and local caches with one click.
 - **Telemetry & Privacy Boundaries** (`Settings -> General -> Help Improve the Software`):
-  - Telemetry is automatically blocked in debug and development builds, configures Sentry with `send_default_pii(false)` and an anonymous hashed machine ID, and summarizes free-text inputs (such as launcher paths or webhook URLs) strictly as `'filled'` or `'empty'`.
+  - Telemetry is off by default and blocked in debug and development builds, configures Sentry with `send_default_pii(false)` and an anonymous hashed machine ID, and summarizes free-text inputs (such as launcher paths or webhook URLs) strictly as `'filled'` or `'empty'`.
   - When **Error & Runtime Diagnostics** or **Coastal & Weather Visual Sampling** (capped at 5 coastal frames per device per day) uploads a diagnostic frame, MaaPetit masks the bottom-right in-game UID block black before encoding the JPEG.
   - All four switches (**Error & Runtime Diagnostics**, **Route & Coordinate Tuning**, **Coastal & Weather Visual Sampling**, and **Eureka Statistics**) can be toggled off independently at any time.

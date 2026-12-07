@@ -12,7 +12,6 @@ import {
   X,
   LayoutGrid,
   ChevronRight,
-  Globe,
   Bot,
   Bell,
 } from 'lucide-react';
@@ -26,6 +25,7 @@ import type { CustomAccent } from '@/themes';
 import type { InterfaceSettingSection, ProjectInterface } from '@/types/interface';
 import { loadIconAsDataUrl } from '@/services/contentResolver';
 import { isTauri } from '@/utils/paths';
+import { PROJECT_UPDATES_ENABLED } from '@/services/updateService';
 import { ConfirmDialog } from './ConfirmDialog';
 import { OptionEditor } from './OptionEditor';
 import {
@@ -37,7 +37,6 @@ import {
   DebugSection,
   AboutSection,
   CustomAccentModal,
-  WebServerSection,
   AiAssistantSection,
 } from './settings';
 
@@ -294,8 +293,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
     }
     items.push({ id: 'hotkeys', icon: Keyboard, labelKey: 'settings.hotkeys' });
     items.push({ id: 'ai-assistant', icon: Bot, labelKey: 'settings.aiAssistant' });
-    items.push({ id: 'webserver', icon: Globe, labelKey: 'webserver.title' });
-    if (projectInterface?.mirrorchyan_rid || projectInterface?.github) {
+    if (PROJECT_UPDATES_ENABLED && (projectInterface?.mirrorchyan_rid || projectInterface?.github)) {
       items.push({ id: 'update', icon: Download, labelKey: 'mirrorChyan.title' });
     }
     items.push(
@@ -524,11 +522,8 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
             {/* AI 助手接入 */}
             <AiAssistantSection />
 
-            {/* Web 服务设置 */}
-            <WebServerSection />
-
             {/* MirrorChyan 更新设置 */}
-            <UpdateSection />
+            {PROJECT_UPDATES_ENABLED && <UpdateSection />}
 
             {/* 调试 */}
             <DebugSection />

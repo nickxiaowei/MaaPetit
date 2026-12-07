@@ -461,13 +461,13 @@ export default {
       'クラッシュ、タスク統計、失敗したタスクの関連ログとエラースクリーンショットを Sentry に送信し、問題の調査に役立てます。ログや画像にはゲームのアカウント情報が含まれる場合があります。いつでも無効にできます。',
     helpImproveDiagnostics: 'エラーと実行診断',
     helpImproveDiagnosticsHint:
-      'クラッシュ、タスク統計、失敗したタスクのログとスクリーンショット（UID マスク済み）を Sentry に送信して問題調査に役立てます。',
+      'クラッシュ情報とタスク統計を Sentry に送り、失敗時の画面をアップロードします。UID はマスクされますが、他のゲームアカウント情報が写る場合があります。',
     helpImproveRouteTelemetry: 'ルートと座標の最適化',
     helpImproveRouteTelemetryHint:
       'ルート各ポイントの到達ズレ、スタック復帰、採集統計を送信し、引っかかりやすい場所の分析と座標の微調整に役立てます。',
     helpImproveCoastalSamples: '海岸・天候の視覚サンプリング',
     helpImproveCoastalSamplesHint:
-      '海岸巡回釣り中に右下 UID をマスクしたスクリーンショットを低頻度で送信（1 端末あたり 1 日最大 5 枚）し、天候・時間帯・魚影の認識精度向上に役立てます。',
+      '実行環境とタスク統計を送信し、釣り中に UID をマスクした画面をアップロードします（1 端末につき 1 日最大 5 枚）。画像認識の改善に使われます。',
     helpImproveBlessingStats: '祝福の輝き統計',
     helpImproveBlessingStatsHint:
       '最大レベルの色回数とプーリン獲得量を匿名で送信し、虹色確率の確認と推奨戦略の改善に役立てます（UID や端末情報は含まれません）。',
@@ -1358,10 +1358,10 @@ export default {
       'アプリケーションディレクトリに MaaFramework ライブラリ（maafw/libMaaFramework.so）が見つかりません。MAAFW_LINUX_DIR の設定を確認するか、Linux 版 MaaFramework ライブラリを maafw ディレクトリに配置してから再試行してください。',
     packageGuideTitle: '正しいファイル名をご確認ください：',
     packageFullLine: '✅ フルパッケージ：MaaPetit-vX.X.X-win-x86_64.zip',
-    packagePatchLine: '❌ 差分パッチ：*-from-v*.patch.zip（アプリ内自動更新専用）',
+    forkPackagePatchLine: '差分パッチ（*-from-v*.patch.zip）は単体では実行できません。',
     patchOverlayToast:
       '差分パッチのファイル（changes.json）が残っています。ファイル不整合を防ぐため、アプリ内自動更新またはフルパッケージでの上書きを推奨します。',
-    downloadFull: 'フルパッケージをダウンロード',
+    buildGuide: 'ビルドガイド',
     hint: 'ヒント：「D:\\MaaXXX」のような専用フォルダに解凍することをお勧めします。管理しやすくするため、デスクトップやダウンロードフォルダは避けてください。',
     exit: '終了',
   },

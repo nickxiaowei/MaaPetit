@@ -9,6 +9,11 @@ on:
       tag:
         required: false
         type: string
+    secrets:
+      SOURCEFORGE_SSH_KEY:
+        required: false
+      SOURCEFORGE_KNOWN_HOSTS:
+        required: false
   workflow_dispatch:
     inputs:
       tag:
@@ -25,14 +30,15 @@ concurrency:
 
 jobs:
   sync:
+    if: github.repository == 'architect9331/MaaPetit'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ inputs.ref || github.ref }}
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12.10'
       - name: Read mirror configuration

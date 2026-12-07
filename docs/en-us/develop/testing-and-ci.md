@@ -83,7 +83,9 @@ gh workflow run build-windows.yml --ref main -f version=minor
 5. **Tagging & integrity verification**: After `build` succeeds on `windows-2022`, `publish` creates tag `v{version}` pointing to the exact prepared commit SHA, rewrites relative `docs/...` links in release notes to GitHub blob URLs, uploads all archives and SHA-256 manifests, verifies remote asset hashes on GitHub, marks the release as pre-release, and triggers MirrorChyan and update-mirror sync.
 6. **Failure safety**: If `publish` fails midway, the incomplete GitHub Release stays in **draft** state. You can re-run the failed `publish` job on the same workflow run to resume uploading from the identical commit. If an existing tag or draft belongs to a different commit SHA, `publish` halts rather than moving tags or mixing artifacts across commits.
 
-## Incremental Delta Updates (`scripts/incremental.py`)
+Release builds of this fork produce the full runtime archive, source archive, and checksums. The delta updates and mirror synchronization below apply to the upstream repository.
+
+## Upstream Incremental Delta Updates (`scripts/incremental.py`)
 
 During `publish`, `scripts/incremental.py` hashes every individual file inside `MaaPetit-v{version}-win-x86_64.zip` and emits:
 

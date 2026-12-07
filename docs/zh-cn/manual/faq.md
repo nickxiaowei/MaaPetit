@@ -5,7 +5,7 @@
 ## 启动软件或开始任务提示「框架加载失败」或「运行库版本过旧」
 
 - **安装或更新 Visual C++ 运行库**：核心识别与推理框架需要较新的 Microsoft Visual C++ v14 运行库支持。客户端检测到运行库缺失或版本过旧时会自动弹出安装引导，按提示安装即可；若自动安装未生效，请直接下载微软官方最新 [Visual C++ 运行库（x64）](https://aka.ms/vc14/vc_redist.x64.exe)，安装完成后**重启电脑**再试。
-- **检查解压是否完整**：若提示文件缺失、文件被占用或目录内残留 `changes.json`，先检查是否直接在压缩包预览窗口里双击了 `MaaPetit.exe`，或者部分 `.dll` / `.pyd` 组件被安全软件静默隔离。关闭拦截并将目录加入白名单后，重新把完整运行包解压到一个独立的普通文件夹（不要放在 `C:\Program Files` 下）。
+- **检查解压是否完整**：若提示文件缺失、文件被占用或目录内残留 `changes.json`，先检查是否直接在压缩包预览窗口里双击了 `MaaPetit.exe`，或者部分 `.dll` / `.pyd` 组件被安全软件静默隔离。核对运行包的来源和 SHA-256 校验信息，再把完整运行包解压到一个独立的普通文件夹。
 
 ## 点「开始任务」后一直卡在启动中，再点提示「已有任务正在启动」
 
@@ -55,7 +55,7 @@ MaaPetit 已原生支持 Windows HDR 实时色调映射，**大多数情况下�
 
 ## 解压或运行时被杀毒软件、Windows Defender 报毒拦截
 
-MaaPetit 是完全公开源码与 GitHub Actions 构建流程的开源软件。由于独立开源项目未购买高价商业 EV 代码签名证书，且运行包内包含自动化所需的窗口截图与键鼠模拟调用，容易触发部分安全软件的启发式误报。请务必从官方 [GitHub Releases](https://github.com/architect9331/MaaPetit/releases) 或 [Mirror酱](https://mirrorchyan.com/zh/projects?rid=MaaPetit&source=maapetit_readme) 下载，确认压缩包完整后将 MaaPetit 解压文件夹添加进安全软件的信任/排除白名单。
+MaaPetit 的源码与构建流程均在 GitHub 上公开。若安全软件提示风险，请检查文件来源和发布校验信息。
 
 ## Linux（GNOME Wayland）常见问题
 

@@ -9,8 +9,7 @@
 //! - 用户开关（帮助改进软件）与构建期闸门（调试 / 开发版本）都在本模块判定。
 //! - `send_default_pii = false`；结构化日志与截图附件均随现有“帮助改进软件”开关启停。
 //! - 网络：SDK 后台异步发送、队列有界，不阻塞主流程；`shutdown_timeout` 设小值避免退出卡顿。
-//! - 事件模型：一次进程运行 = 一个 Session（Release Health），
-//!   一次整批运行 = 一个 Transaction，每个 SavedTask = 一个 child Span，
+//! - 事件模型：一次整批运行 = 一个 Transaction，每个 SavedTask = 一个 child Span，
 //!   每个需要上报的 pipeline 节点 = 该任务 Span 下的一个 child Span。
 //! - 节点是否上报由 PI v2.9.1 的 `focus.trace` 决定：失败节点默认报，其余消息需显式开启。
 //! - 外层 SavedTask 终态失败时再产生一条可聚类的 Error Event，并可附任务级诊断证据。
@@ -32,7 +31,7 @@ use sha2::{Digest, Sha256};
 use self::hardware::{cached_hardware, HardwareInfo};
 use self::lifecycle::Lifecycle;
 use super::task_diagnostics::{
-    self, DiagnosticLogs, ImageBundle, ImageBundleError, RouteTelemetryStart, TaskEvidenceStart,
+    self, ImageBundle, ImageBundleError, RouteTelemetryStart, TaskEvidenceStart,
 };
 use super::types::ControllerInfo;
 use super::utils::get_logs_dir;
@@ -44,11 +43,11 @@ static TELEMETRY_GUARD: Mutex<Option<sentry::ClientInitGuard>> = Mutex::new(None
 static TELEMETRY_CONFIG: Mutex<Option<TelemetryInitConfig>> = Mutex::new(None);
 static LIFECYCLE: Lifecycle = Lifecycle::new();
 /// 错误与运行诊断开关（崩溃、任务 Span、失败事件与截图）。
-static DIAGNOSTICS_ENABLED: AtomicBool = AtomicBool::new(true);
+static DIAGNOSTICS_ENABLED: AtomicBool = AtomicBool::new(false);
 /// 每次用户切换错误诊断开关时递增，用于在途外部截图上传立即取消。
 static DIAGNOSTICS_CONSENT_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// 路线与坐标调优遥测开关（航点偏移、脱困与采集交互统计）。
-static ROUTE_TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(true);
+static ROUTE_TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(false);
 /// 匿名机器 ID（计算一次后复用，同时作为 Sentry user.id）。
 static MACHINE_ID: OnceLock<String> = OnceLock::new();
 /// 进行中的运行遥测状态，按 instance_id 索引。
@@ -71,8 +70,8 @@ pub struct TelemetryInitConfig {
     pub dsn: String,
     /// 是否启用错误与运行诊断（用户 opt-in 且非调试版）。
     pub enabled: bool,
-    /// 是否启用路线与坐标调优遥测（默认开启）。
-    #[serde(default = "default_true")]
+    /// 是否明确启用路线与坐标调优遥测。
+    #[serde(default)]
     pub route_telemetry_enabled: bool,
     /// release：MXU@<mxuVersion>+<appName>@<appVersion>。
     pub release: String,
@@ -325,11 +324,7 @@ pub fn is_route_telemetry_active() -> bool {
 }
 
 /// 每个进程首次加载失败时报告，绑定错误与失败后的独立诊断分开保留。
-pub fn capture_library_load_failure(
-    path: Option<&std::path::Path>,
-    error: &str,
-    diagnostics: &serde_json::Value,
-) -> bool {
+pub fn capture_library_load_failure(diagnostics: &serde_json::Value) -> bool {
     if !is_diagnostics_active() {
         return false;
     }
@@ -340,20 +335,10 @@ pub fn capture_library_load_failure(
         fingerprint: Cow::Owned(vec![Cow::Borrowed("mxu-framework-load-failure")]),
         ..Default::default()
     };
-    event.extra.insert("loader.error".to_string(), error.into());
-    event
-        .extra
-        .insert("loader.diagnostics".to_string(), diagnostics.clone().into());
     if let Some(category) = diagnostics["category"].as_str() {
         event
             .tags
             .insert("loader.category".to_string(), category.to_string());
-    }
-    if let Some(path) = path {
-        event.extra.insert(
-            "library.path".to_string(),
-            path.to_string_lossy().into_owned().into(),
-        );
     }
     sentry::capture_event(event);
     true
@@ -361,15 +346,8 @@ pub fn capture_library_load_failure(
 
 /// 启动期初始化，在 Tauri `setup()` 中调用（interface / config 加载之后）。
 ///
-/// 相比等前端 `telemetry_init`，这里能覆盖 WebView2 缺失、interface 解析失败等
-/// 启动即崩的场景。启动与设置开关均使用进程级 Hub，退出时在同一个 Hub 上结束 Session。
+/// 仅在已保存明确选择时初始化遥测，覆盖前端加载前的故障。
 pub fn init_at_startup(app_config: &AppConfigState) {
-    // 无论是否启用都记录：用户反馈问题时可凭这行在 Sentry 后台按 user.id 定位
-    log::info!(
-        "[telemetry] 匿名机器 ID (Sentry user.id) = {}",
-        machine_id()
-    );
-
     let Some(config) = build_startup_config(app_config) else {
         log::info!("[telemetry] interface 未声明 telemetry.sentry.dsn，跳过初始化");
         return;
@@ -410,18 +388,19 @@ fn build_startup_config(app_config: &AppConfigState) -> Option<TelemetryInitConf
         .unwrap_or("0.0.0")
         .to_string();
 
-    // 用户开关缺省视为开启，与前端 `helpImproveSoftware ?? true` 一致
+    // Old configurations stored default-on values without explicit consent.
     let (enabled, route_telemetry_enabled, channel) = {
         let config = app_config.config.lock().ok()?;
         let settings = config.get("settings");
-        let enabled = settings
-            .and_then(|s| s.get("helpImproveSoftware"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
-        let route_telemetry_enabled = settings
-            .and_then(|s| s.get("helpImproveRouteTelemetry"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true);
+        let enabled_setting = |key| {
+            settings
+                .and_then(|s| s.get(key))
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false)
+        };
+        let consent = enabled_setting("telemetryConsentConfirmed");
+        let enabled = consent && enabled_setting("helpImproveSoftware");
+        let route_telemetry_enabled = consent && enabled_setting("helpImproveRouteTelemetry");
         let channel = settings
             .and_then(|s| s.get("mirrorChyan"))
             .and_then(|m| m.get("channel"))
@@ -583,7 +562,7 @@ fn shutdown_telemetry_client() {
     }
 }
 
-/// 应用退出收尾：结束悬挂的 Transaction 与 Session，并 flush 队列。
+/// 应用退出收尾：结束悬挂的 Transaction，并 flush 队列。
 ///
 /// 由 `RunEvent::Exit` 调用。最小化到托盘不算退出，不在那里收尾。
 pub fn on_app_exit() {
@@ -611,7 +590,7 @@ fn finish_telemetry_on_exit() {
     let _send_guard = FAILURE_EVENT_SEND_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Worker 超时后保留 Error Event，日志与截图证据会明确标记为不可用。发送锁保证后台线程
+    // Worker 超时后保留 Error Event。发送锁保证后台线程
     // 无法在这里与 guard 释放交错，也不会产生重复事件。
     let fallback_reports = if is_diagnostics_active() {
         workers.drain()
@@ -623,7 +602,6 @@ fn finish_telemetry_on_exit() {
     for report in fallback_reports {
         capture_failure_event(
             report,
-            None,
             FailureAttachmentOutcome::Omitted {
                 status: "shutdown_fallback",
                 detail: "evidence worker did not finish before telemetry shutdown".to_string(),
@@ -635,7 +613,7 @@ fn finish_telemetry_on_exit() {
 
     close_telemetry_client();
     log::info!(
-        "[telemetry] 已结束 Session 并 flush workers_completed={} fallback_events={}",
+        "[telemetry] 已 flush workers_completed={} fallback_events={}",
         workers_completed,
         fallback_count
     );
@@ -669,16 +647,16 @@ fn do_init(config: &TelemetryInitConfig) {
         .release(config.release.clone())
         .environment(config.environment.clone())
         .traces_sample_rate(traces_sample_rate)
-        // 任务失败日志走 Sentry Logs；截图附件使用独立采样率。
+        // Sentry Logs carries structured route summaries only.
         .enable_logs(true)
         .before_send_log(preserve_diagnostic_log_trace_id)
+        .before_send(sanitize_diagnostic_event)
         // 隐私：不采集用户 IP、请求头等 PII
         .send_default_pii(false)
         // 隐私：不上报电脑名；留空时 SDK 会自动填入主机名
         .server_name("anonymous")
-        // Session（Release Health）：一次进程运行一条，init 时自动开始
-        .auto_session_tracking(true)
-        .session_mode(sentry::SessionMode::Application)
+        // Route-only telemetry must not create app-level release health sessions.
+        .auto_session_tracking(false)
         // 网络差时退出不长时间阻塞（退出路径还要清理 agent 子进程）
         .shutdown_timeout(Duration::from_secs(1));
     let guard = sentry::init(options);
@@ -689,6 +667,48 @@ fn do_init(config: &TelemetryInitConfig) {
 
     configure_scope(config);
     log::info!("[telemetry] 已初始化 (release={})", config.release);
+}
+
+fn sanitize_diagnostic_event(
+    mut event: sentry::protocol::Event<'static>,
+) -> Option<sentry::protocol::Event<'static>> {
+    if !DIAGNOSTICS_ENABLED.load(Ordering::SeqCst) {
+        return None;
+    }
+
+    event.breadcrumbs.values.clear();
+    event.request = None;
+    event.template = None;
+    for exception in &mut event.exception.values {
+        // Panic messages can contain formatted paths or application inputs.
+        exception.value = None;
+        exception.raw_stacktrace = None;
+        sanitize_stacktrace(exception.stacktrace.as_mut());
+    }
+    for thread in &mut event.threads.values {
+        thread.raw_stacktrace = None;
+        sanitize_stacktrace(thread.stacktrace.as_mut());
+    }
+    sanitize_stacktrace(event.stacktrace.as_mut());
+    Some(event)
+}
+
+fn sanitize_stacktrace(stacktrace: Option<&mut sentry::protocol::Stacktrace>) {
+    if let Some(stacktrace) = stacktrace {
+        for frame in &mut stacktrace.frames {
+            frame.abs_path = None;
+            frame.filename = frame
+                .filename
+                .as_deref()
+                .and_then(|name| name.rsplit(['/', '\\']).next())
+                .map(str::to_owned);
+            frame.package = None;
+            frame.vars.clear();
+            frame.pre_context.clear();
+            frame.context_line = None;
+            frame.post_context.clear();
+        }
+    }
 }
 
 /// 配置全局 scope：匿名用户、版本 tag、硬件 context。
@@ -1327,7 +1347,6 @@ fn submit_failure_report(mut report: TaskFailureReport) {
         report.evidence_start = None;
         send_failure_event(
             report,
-            None,
             FailureAttachmentOutcome::Omitted {
                 status: "concurrent_instance",
                 detail: "another instance run overlapped this task evidence window".to_string(),
@@ -1339,16 +1358,15 @@ fn submit_failure_report(mut report: TaskFailureReport) {
     }
 
     let Some(evidence_start) = report.evidence_start.take() else {
-        send_failure_event(report, None, FailureAttachmentOutcome::NotSelected);
+        send_failure_event(report, FailureAttachmentOutcome::NotSelected);
         return;
     };
-    // Freeze logs and any already-visible screenshots immediately. An empty terminal
+    // Freeze any already-visible screenshots immediately. An empty terminal
     // selection remains eligible for the bounded late-screenshot settle window.
     let selection = task_diagnostics::capture_task_end(evidence_start);
     if EVIDENCE_EPOCH.load(Ordering::SeqCst) != report.evidence_epoch {
         send_failure_event(
             report,
-            None,
             FailureAttachmentOutcome::Omitted {
                 status: "concurrent_instance",
                 detail: "another instance run started before the evidence boundary was frozen"
@@ -1369,7 +1387,6 @@ fn submit_failure_report(mut report: TaskFailureReport) {
     let Some(worker_id) = workers.register(report.clone()) else {
         send_failure_event(
             report,
-            None,
             FailureAttachmentOutcome::Omitted {
                 status: "shutdown_in_progress",
                 detail: "telemetry shutdown started before evidence processing".to_string(),
@@ -1381,9 +1398,8 @@ fn submit_failure_report(mut report: TaskFailureReport) {
     };
 
     // Preserve the configured client and top scope when crossing the thread boundary.
-    // Stable file handles and end offsets are already frozen; bounded log reads and
-    // optional screenshot compression run in the background. The pending registry
-    // owns an event-only fallback for exit.
+    // File handles are already frozen; screenshot compression runs in the background.
+    // The pending registry owns an event-only fallback for exit.
     let hub = Arc::new(sentry::Hub::new_from_top(sentry::Hub::current()));
     let consent_epoch = DIAGNOSTICS_CONSENT_EPOCH.load(Ordering::SeqCst);
     if let Err(error) = std::thread::Builder::new()
@@ -1392,7 +1408,6 @@ fn submit_failure_report(mut report: TaskFailureReport) {
             sentry::Hub::run(hub, || {
                 let mut selection = selection;
                 settle_task_images(&mut selection, report.evidence_epoch);
-                let logs = task_diagnostics::build_diagnostic_logs(&mut selection);
                 let outcome = if include_images {
                     match task_diagnostics::build_image_bundle(
                         selection,
@@ -1427,7 +1442,7 @@ fn submit_failure_report(mut report: TaskFailureReport) {
                 } else {
                     FailureAttachmentOutcome::NotSelected
                 };
-                complete_failure_worker(worker_id, report, Some(logs), outcome);
+                complete_failure_worker(worker_id, report, outcome);
             });
         })
     {
@@ -1435,7 +1450,6 @@ fn submit_failure_report(mut report: TaskFailureReport) {
         if let Some(report) = workers.take(worker_id) {
             send_failure_event(
                 report,
-                None,
                 FailureAttachmentOutcome::Omitted {
                     status: "worker_unavailable",
                     detail: error.to_string(),
@@ -1481,7 +1495,6 @@ fn settle_task_images(
 fn complete_failure_worker(
     worker_id: u64,
     report: TaskFailureReport,
-    logs: Option<DiagnosticLogs>,
     outcome: FailureAttachmentOutcome,
 ) {
     let _send_guard = FAILURE_EVENT_SEND_LOCK
@@ -1490,20 +1503,19 @@ fn complete_failure_worker(
     // Shutdown or an explicit opt-out may already have consumed/cancelled this
     // worker's fallback. In that case the detached compressor must remain silent.
     if pending_failure_workers().take(worker_id).is_some() && is_diagnostics_active() {
-        capture_failure_event(report, logs, outcome);
+        capture_failure_event(report, outcome);
     }
 }
 
 fn send_failure_event(
     report: TaskFailureReport,
-    logs: Option<DiagnosticLogs>,
     outcome: FailureAttachmentOutcome,
 ) {
     let _send_guard = FAILURE_EVENT_SEND_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if is_diagnostics_active() {
-        capture_failure_event(report, logs, outcome);
+        capture_failure_event(report, outcome);
     }
 }
 
@@ -1543,7 +1555,6 @@ fn attachment_error_outcome(error: ImageBundleError) -> FailureAttachmentOutcome
 
 fn capture_failure_event(
     report: TaskFailureReport,
-    logs: Option<DiagnosticLogs>,
     outcome: FailureAttachmentOutcome,
 ) {
     let task_name = if report.task.name.is_empty() {
@@ -1561,12 +1572,6 @@ fn capture_failure_event(
         .as_ref()
         .map(|failure| failure.stage.as_str())
         .unwrap_or("unknown");
-    let trace_id = report
-        .trace_context
-        .as_ref()
-        .map(|context| context.trace_id);
-    let span_id = report.trace_context.as_ref().map(|context| context.span_id);
-
     let mut event = sentry::protocol::Event {
         message: Some(format!(
             "Maa task failed: {task_name} at {observed_node} ({observed_stage})"
@@ -1637,8 +1642,6 @@ fn capture_failure_event(
             sentry::protocol::Context::Trace(Box::new(trace_context)),
         );
     }
-
-    set_log_evidence_data(&mut event, logs.as_ref());
 
     let attachment = match outcome {
         FailureAttachmentOutcome::NotSelected => {
@@ -1725,9 +1728,7 @@ fn capture_failure_event(
             event
                 .extra
                 .insert("attachment.status".to_string(), status.into());
-            event
-                .extra
-                .insert("attachment.detail".to_string(), detail.into());
+            log::debug!("[telemetry] screenshot attachment omitted: {detail}");
             if let Some(size) = selected_raw_bytes {
                 event
                     .extra
@@ -1743,20 +1744,6 @@ fn capture_failure_event(
     };
 
     let expected_event_id = event.event_id;
-    let expected_event_id_text = expected_event_id.to_string();
-    if let Some(logs) = &logs {
-        capture_diagnostic_logs(
-            logs,
-            &expected_event_id_text,
-            &report.run_id,
-            report.maa_task_id,
-            &task_name,
-            observed_node,
-            observed_stage,
-            trace_id,
-            span_id,
-        );
-    }
     let captured_event_id = if let Some(attachment) = attachment {
         sentry::with_scope(
             |scope| scope.add_attachment(attachment),
@@ -1806,87 +1793,7 @@ fn set_failure_extra(
     }
 }
 
-fn set_log_evidence_data(event: &mut sentry::protocol::Event<'_>, logs: Option<&DiagnosticLogs>) {
-    let Some(logs) = logs else {
-        event
-            .extra
-            .insert("logs.status".to_string(), "not_available".into());
-        return;
-    };
-
-    event.extra.insert(
-        "logs.status".to_string(),
-        if logs.entries.is_empty() {
-            "no_evidence"
-        } else {
-            "captured"
-        }
-        .into(),
-    );
-    event
-        .extra
-        .insert("logs.count".to_string(), (logs.entries.len() as u64).into());
-    event.extra.insert(
-        "logs.selected_raw_bytes".to_string(),
-        logs.selected_raw_bytes.into(),
-    );
-    event
-        .extra
-        .insert("logs.truncated".to_string(), logs.truncated.into());
-    if !logs.warnings.is_empty() {
-        event
-            .extra
-            .insert("logs.warnings".to_string(), logs.warnings.join(",").into());
-    }
-}
-
-/// Relay accepts at most 1 MiB for a logs envelope item, while sentry-rust batches
-/// up to 100 records without considering their byte size. Keeping each locally
-/// serialized record within 7 KiB leaves headroom for SDK-added attributes and the
-/// JSON array framing of a full batch.
-const MAX_SERIALIZED_DIAGNOSTIC_LOG_BYTES: usize = 7 * 1024;
 const MAX_DIAGNOSTIC_LOG_ATTRIBUTE_CHARACTERS: usize = 200;
-
-#[derive(Clone, Copy)]
-struct DiagnosticLogContext<'a> {
-    event_id: &'a str,
-    run_id: &'a str,
-    maa_task_id: i64,
-    task_name: &'a str,
-    failure_node: &'a str,
-    failure_stage: &'a str,
-    trace_id: Option<sentry::protocol::TraceId>,
-    span_id: Option<sentry::protocol::SpanId>,
-}
-
-#[allow(clippy::too_many_arguments)]
-fn capture_diagnostic_logs(
-    logs: &DiagnosticLogs,
-    event_id: &str,
-    run_id: &str,
-    maa_task_id: i64,
-    task_name: &str,
-    failure_node: &str,
-    failure_stage: &str,
-    trace_id: Option<sentry::protocol::TraceId>,
-    span_id: Option<sentry::protocol::SpanId>,
-) {
-    let context = DiagnosticLogContext {
-        event_id,
-        run_id,
-        maa_task_id,
-        task_name,
-        failure_node,
-        failure_stage,
-        trace_id,
-        span_id,
-    };
-    for source in &logs.entries {
-        for record in build_diagnostic_log_records(source, context) {
-            sentry::Hub::current().capture_log(record);
-        }
-    }
-}
 
 fn capture_route_telemetry_logs(
     records: &[serde_json::Value],
@@ -1982,31 +1889,18 @@ fn capture_route_telemetry_logs(
             base_attrs.insert("parent_span_id".to_string(), sid_str.into());
         }
 
-        if let Ok(serialized) = serde_json::to_string(record) {
-            let mut sizing_attrs = base_attrs.clone();
-            sizing_attrs.insert("log.chunk_index".to_string(), u64::MAX.into());
-            sizing_attrs.insert("log.chunk_count".to_string(), u64::MAX.into());
-            let chunks = serialized_log_chunks(&serialized, &sizing_attrs, trace_id, timestamp);
-            let chunk_count = chunks.len() as u64;
-            let level = if outcome == "clean" {
+        sentry::Hub::current().capture_log(sentry::protocol::Log {
+            level: if outcome == "clean" {
                 sentry::protocol::LogLevel::Info
             } else {
                 sentry::protocol::LogLevel::Warn
-            };
-            for (idx, chunk) in chunks.into_iter().enumerate() {
-                let mut attrs = base_attrs.clone();
-                attrs.insert("log.chunk_index".to_string(), (idx as u64).into());
-                attrs.insert("log.chunk_count".to_string(), chunk_count.into());
-                sentry::Hub::current().capture_log(sentry::protocol::Log {
-                    level,
-                    body: chunk.to_string(),
-                    trace_id,
-                    timestamp,
-                    severity_number: None,
-                    attributes: attrs,
-                });
-            }
-        }
+            },
+            body: "Route summary".to_string(),
+            trace_id,
+            timestamp,
+            severity_number: None,
+            attributes: base_attrs,
+        });
 
         let Some(waypoints) = record.get("waypoints").and_then(|v| v.as_array()) else {
             continue;
@@ -2132,23 +2026,18 @@ fn capture_route_telemetry_logs(
                 wp_attrs.insert("parent_span_id".to_string(), sid_str.into());
             }
 
-            if let Ok(body) = serde_json::to_string(wp) {
-                if diagnostic_log_fits(&body, &wp_attrs, trace_id, timestamp) {
-                    let level = if wp_outcome == "clean" {
-                        sentry::protocol::LogLevel::Info
-                    } else {
-                        sentry::protocol::LogLevel::Warn
-                    };
-                    sentry::Hub::current().capture_log(sentry::protocol::Log {
-                        level,
-                        body,
-                        trace_id,
-                        timestamp,
-                        severity_number: None,
-                        attributes: wp_attrs,
-                    });
-                }
-            }
+            sentry::Hub::current().capture_log(sentry::protocol::Log {
+                level: if wp_outcome == "clean" {
+                    sentry::protocol::LogLevel::Info
+                } else {
+                    sentry::protocol::LogLevel::Warn
+                },
+                body: "Waypoint summary".to_string(),
+                trace_id,
+                timestamp,
+                severity_number: None,
+                attributes: wp_attrs,
+            });
         }
     }
 }
@@ -2160,6 +2049,9 @@ fn capture_route_telemetry_logs(
 fn preserve_diagnostic_log_trace_id(
     mut log: sentry::protocol::Log,
 ) -> Option<sentry::protocol::Log> {
+    if !ROUTE_TELEMETRY_ENABLED.load(Ordering::SeqCst) {
+        return None;
+    }
     if let Some(trace_id) = log
         .attributes
         .get("trace.id")
@@ -2169,141 +2061,6 @@ fn preserve_diagnostic_log_trace_id(
         log.trace_id = Some(trace_id);
     }
     Some(log)
-}
-
-fn build_diagnostic_log_records(
-    source: &task_diagnostics::DiagnosticLog,
-    context: DiagnosticLogContext<'_>,
-) -> Vec<sentry::protocol::Log> {
-    let mut attributes = sentry::protocol::Map::new();
-    let mut attributes_truncated = false;
-    for (key, value) in [
-        ("diagnostic.reason", "task_failure"),
-        ("diagnostic.source", source.source.as_str()),
-        ("diagnostic.kind", source.kind),
-        ("sentry.event_id", context.event_id),
-        ("run.id", context.run_id),
-        ("task.name", context.task_name),
-        ("failure.node", context.failure_node),
-        ("failure.stage", context.failure_stage),
-    ] {
-        let bounded = bounded_log_attribute(value);
-        attributes_truncated |= bounded != value;
-        attributes.insert(key.to_string(), bounded.into());
-    }
-    attributes.insert("task.id".to_string(), context.maa_task_id.into());
-    attributes.insert("log.raw_bytes".to_string(), source.raw_bytes.into());
-    // Use the widest possible integers while sizing chunks. The real index/count
-    // values below can only make the final serialized records smaller.
-    attributes.insert("log.chunk_index".to_string(), u64::MAX.into());
-    attributes.insert("log.chunk_count".to_string(), u64::MAX.into());
-    if attributes_truncated {
-        attributes.insert("diagnostic.attributes_truncated".to_string(), true.into());
-    }
-    if let Some(trace_id) = context.trace_id {
-        attributes.insert("trace.id".to_string(), trace_id.to_string().into());
-    }
-    if let Some(span_id) = context.span_id {
-        let span_id = span_id.to_string();
-        attributes.insert("span.id".to_string(), span_id.clone().into());
-        attributes.insert("parent_span_id".to_string(), span_id.into());
-    }
-
-    let timestamp = SystemTime::now();
-    let chunks = serialized_log_chunks(&source.content, &attributes, context.trace_id, timestamp);
-    let chunk_count = chunks.len() as u64;
-    chunks
-        .into_iter()
-        .enumerate()
-        .map(|(index, chunk)| {
-            let mut chunk_attributes = attributes.clone();
-            chunk_attributes.insert("log.chunk_index".to_string(), (index as u64).into());
-            chunk_attributes.insert("log.chunk_count".to_string(), chunk_count.into());
-            sentry::protocol::Log {
-                level: diagnostic_log_level(chunk),
-                body: chunk.to_string(),
-                trace_id: context.trace_id,
-                timestamp,
-                severity_number: None,
-                attributes: chunk_attributes,
-            }
-        })
-        .collect()
-}
-
-fn serialized_log_chunks<'a>(
-    value: &'a str,
-    attributes: &sentry::protocol::Map<String, sentry::protocol::LogAttribute>,
-    trace_id: Option<sentry::protocol::TraceId>,
-    timestamp: SystemTime,
-) -> Vec<&'a str> {
-    if value.is_empty() {
-        return Vec::new();
-    }
-
-    let mut chunks = Vec::new();
-    let mut start = 0;
-    while start < value.len() {
-        let mut candidate_end = value
-            .len()
-            .min(start.saturating_add(MAX_SERIALIZED_DIAGNOSTIC_LOG_BYTES));
-        while candidate_end > start && !value.is_char_boundary(candidate_end) {
-            candidate_end -= 1;
-        }
-        if candidate_end == start {
-            candidate_end += value[start..]
-                .chars()
-                .next()
-                .expect("start is before the string end")
-                .len_utf8();
-        }
-
-        let mut boundaries: Vec<usize> = value[start..candidate_end]
-            .char_indices()
-            .skip(1)
-            .map(|(offset, _)| start + offset)
-            .collect();
-        boundaries.push(candidate_end);
-
-        let mut low = 0;
-        let mut high = boundaries.len();
-        let mut best = None;
-        while low < high {
-            let middle = low + (high - low) / 2;
-            let end = boundaries[middle];
-            if diagnostic_log_fits(&value[start..end], attributes, trace_id, timestamp) {
-                best = Some(end);
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-
-        let end = best.expect("bounded diagnostic attributes leave room for one character");
-        chunks.push(&value[start..end]);
-        start = end;
-    }
-    chunks
-}
-
-fn diagnostic_log_fits(
-    body: &str,
-    attributes: &sentry::protocol::Map<String, sentry::protocol::LogAttribute>,
-    trace_id: Option<sentry::protocol::TraceId>,
-    timestamp: SystemTime,
-) -> bool {
-    let record = sentry::protocol::Log {
-        // Fatal is one of the longest serialized level names, so this is a safe
-        // sizing proxy for the level inferred after splitting.
-        level: sentry::protocol::LogLevel::Fatal,
-        body: body.to_string(),
-        trace_id,
-        timestamp,
-        severity_number: None,
-        attributes: attributes.clone(),
-    };
-    serde_json::to_vec(&record)
-        .is_ok_and(|serialized| serialized.len() <= MAX_SERIALIZED_DIAGNOSTIC_LOG_BYTES)
 }
 
 fn bounded_log_attribute(value: &str) -> String {
@@ -2318,21 +2075,6 @@ fn bounded_log_attribute(value: &str) -> String {
         })
         .take(MAX_DIAGNOSTIC_LOG_ATTRIBUTE_CHARACTERS)
         .collect()
-}
-
-fn diagnostic_log_level(content: &str) -> sentry::protocol::LogLevel {
-    let upper = content.to_ascii_uppercase();
-    if upper.contains("[FTL]") || upper.contains("[FATAL]") {
-        sentry::protocol::LogLevel::Fatal
-    } else if upper.contains("[ERR]") || upper.contains("[ERROR]") {
-        sentry::protocol::LogLevel::Error
-    } else if upper.contains("[WRN]") || upper.contains("[WARN]") {
-        sentry::protocol::LogLevel::Warn
-    } else if upper.contains("[DBG]") || upper.contains("[DEBUG]") {
-        sentry::protocol::LogLevel::Debug
-    } else {
-        sentry::protocol::LogLevel::Info
-    }
 }
 
 fn should_sample_attachment(run_id: &str, maa_task_id: i64, sample_rate: f32) -> bool {

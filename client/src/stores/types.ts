@@ -168,13 +168,13 @@ export interface AppState {
   logRetentionConfigured: boolean;
   lastLogCleanupAt: number;
   lastCacheCleanupAt: number;
-  /** 是否开启错误与运行诊断上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
+  /** 是否开启错误与运行诊断上报，默认关闭。 */
   helpImproveSoftware: boolean;
-  /** 是否开启路线与坐标调优数据上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
+  /** 是否开启路线与坐标调优数据上报，默认关闭。 */
   helpImproveRouteTelemetry: boolean;
-  /** 是否开启海岸与天气视觉采样上报（帮助改进软件），默认 true；调试 / 开发版本强制关闭 */
+  /** 是否开启海岸与天气视觉采样上报，默认关闭。 */
   helpImproveCoastalSamples: boolean;
-  /** 是否开启祝福闪光匿名统计上报（帮助改进软件），默认 true */
+  /** 是否开启祝福闪光统计上报，默认关闭。 */
   helpImproveBlessingStats: boolean;
   customAccents: CustomAccent[];
   setTheme: (theme: Theme) => void;
@@ -466,18 +466,6 @@ export interface AppState {
   explorationSettings: import('@/types/exploration').ExplorationSettings;
   setExplorationFeature: (key: import('@/types/exploration').ExplorationFeature, enabled: boolean) => void;
   setTcpCompatMode: (enabled: boolean) => void;
-
-  /** Web 服务器是否启用（默认 true，重启生效） */
-  webServerEnabled: boolean;
-  setWebServerEnabled: (enabled: boolean) => void;
-
-  /** Web UI 允许局域网访问（绑定 0.0.0.0，重启生效） */
-  allowLanAccess: boolean;
-  setAllowLanAccess: (enabled: boolean) => void;
-
-  /** Web 服务器监听端口（默认 12701，重启生效） */
-  webServerPort: number;
-  setWebServerPort: (port: number) => void;
 
   /** 后端真实 OS（运行时从后端获取，'' = 未知；用于控制器平台过滤、更新资产匹配等，不持久化） */
   backendOS: string;

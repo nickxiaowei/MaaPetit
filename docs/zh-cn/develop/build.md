@@ -6,7 +6,7 @@
 
 - **操作系统**：Windows 10 / 11 x64。
 - **Node.js**：固定为 **`24.13.0`**，版本记录在根目录 `.node-version` 中（`scripts/build.ps1` 会在编译前严格比对 `node --version`）。
-- **pnpm**：固定为 **`10.28.0`**，由 `client/package.json` 的 `packageManager` 字段（含 SHA-512 校验串）锁定。构建脚本通过 `npm` 将该版本直接安装到 `.build/build-tools/` 并在后续构建中复用，无需全局手动安装；前端依赖安装强制启用 `--frozen-lockfile`（冻结 `client/pnpm-lock.yaml`）。
+- **pnpm**：固定为 **`10.28.0`**，由 `client/package.json` 的 `packageManager` 字段（含 SHA-512 校验串）锁定。构建脚本核对 npm 压缩包的 SHA-512，再把 pnpm 安装到 `.build/build-tools/` 的临时目录，无需全局手动安装；前端依赖安装强制启用 `--frozen-lockfile`（冻结 `client/pnpm-lock.yaml`）。
 - **Rust**：固定为 **`1.99.0`**，由根目录 `rust-toolchain.toml` 锁定。安装 Rust 时须选择 `x86_64-pc-windows-msvc` 工具链；构建桌面端时强制使用 `Cargo.lock` 与 `--locked`。若仓库 `.build/cargo/bin/cargo.exe` 存在局部工具链，构建脚本会临时切换 `CARGO_HOME` 与 `RUSTUP_HOME` 至 `.build/` 下，运行结束后恢复原环境变量，不改动系统 `PATH`。
 - **C++ 编译工具链**：Visual Studio 2022 或 Visual Studio Build Tools 2022，勾选「使用 C++ 的桌面开发」工作负载及 Windows 10/11 SDK。
 - **Python 与 uv**：推荐安装 [uv](https://docs.astral.sh/uv/)（自动按 `.python-version` 准备 CPython **`3.12.10`** 并按 `uv.lock` 安装锁定依赖；组装运行包时由 `scripts/release.py` 调用 `uv` 安装 wheels）；打包产出的便携运行包自带独立下载的嵌入式 Python **`3.12.10`**。

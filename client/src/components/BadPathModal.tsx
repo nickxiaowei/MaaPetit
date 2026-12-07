@@ -1,10 +1,9 @@
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Download, FolderOpen, PackageX } from 'lucide-react';
+import { AlertTriangle, ExternalLink, FolderOpen, PackageX } from 'lucide-react';
 import { exit } from '@tauri-apps/plugin-process';
+import { FORK_BUILD_GUIDE_URL } from '@/services/updateService';
 
 export type BadPathType = 'root' | 'temp' | 'patch' | 'incomplete';
-
-const RELEASES_URL = 'https://github.com/architect9331/MaaPetit/releases';
 
 interface BadPathModalProps {
   show: boolean;
@@ -18,11 +17,11 @@ export function BadPathModal({ show, type }: BadPathModalProps) {
     await exit(0);
   };
 
-  const handleOpenReleases = () => {
+  const handleOpenBuildGuide = () => {
     void import('@tauri-apps/plugin-opener')
-      .then(({ openUrl }) => openUrl(RELEASES_URL))
+      .then(({ openUrl }) => openUrl(FORK_BUILD_GUIDE_URL))
       .catch(() => {
-        window.open(RELEASES_URL, '_blank', 'noopener,noreferrer');
+        window.open(FORK_BUILD_GUIDE_URL, '_blank', 'noopener,noreferrer');
       });
   };
 
@@ -115,7 +114,7 @@ export function BadPathModal({ show, type }: BadPathModalProps) {
                 {t('badPath.packageFullLine', '✅ 完整包：MaaPetit-vX.X.X-win-x86_64.zip（首次或重装请下这个）')}
               </p>
               <p className="text-text-muted">
-                {t('badPath.packagePatchLine', '❌ 增量包：*-from-v*.patch.zip（仅供软件内自动更新，无需手动下载）')}
+                {t('badPath.forkPackagePatchLine', 'A patch archive (*-from-v*.patch.zip) cannot run on its own.')}
               </p>
             </div>
           ) : !isPackageIssue ? (
@@ -134,11 +133,11 @@ export function BadPathModal({ show, type }: BadPathModalProps) {
         <div className="flex items-center justify-end gap-2 px-4 py-3 bg-bg-tertiary border-t border-border">
           {showWindowsPackageGuide && (
             <button
-              onClick={handleOpenReleases}
+              onClick={handleOpenBuildGuide}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-accent text-on-accent hover:bg-accent-hover rounded-lg transition-colors"
             >
-              <Download className="w-4 h-4" />
-              {t('badPath.downloadFull', '前往下载完整包')}
+              <ExternalLink className="w-4 h-4" />
+              {t('badPath.buildGuide', 'Build guide')}
             </button>
           )}
           <button

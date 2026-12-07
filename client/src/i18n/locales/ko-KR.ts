@@ -459,13 +459,13 @@ export default {
       '충돌, 작업 통계, 실패한 작업의 관련 로그와 오류 스크린샷을 Sentry로 전송하여 문제를 조사합니다. 로그와 스크린샷에는 게임 계정 정보가 포함될 수 있습니다. 언제든지 끌 수 있습니다.',
     helpImproveDiagnostics: '오류 및 실행 진단',
     helpImproveDiagnosticsHint:
-      '충돌, 작업 통계 및 실패한 작업의 로그와 스크린샷(UID 마스킹 적용)을 Sentry로 전송하여 문제 해결에 도움을 줍니다.',
+      '충돌 보고서와 작업 통계를 Sentry로 전송하고 실패한 작업의 스크린샷을 업로드합니다. UID는 가리지만 다른 게임 계정 정보가 보일 수 있습니다.',
     helpImproveRouteTelemetry: '경로 및 좌표 최적화',
     helpImproveRouteTelemetryHint:
       '경로 웨이포인트 도달 오차, 끼임 탈출 및 채집 상호작용 통계를 전송하여 막히기 쉬운 지점을 분석하고 좌표를 미세 조정합니다.',
     helpImproveCoastalSamples: '해안·날씨 시각 샘플링',
     helpImproveCoastalSamplesHint:
-      '해안 순찰 낚시 중 우측 하단 UID를 마스킹한 스크린샷을 저빈도로 업로드하여(기기당 하루 최대 5장) 날씨·시간대·물고기 그림자 인식 개선에 활용합니다.',
+      '실행 환경과 작업 통계를 전송하고 낚시 중 UID를 가린 게임 스크린샷을 업로드합니다(기기당 하루 최대 5장). 화면 인식 개선에 활용됩니다.',
     helpImproveBlessingStats: '축복의 반짝임 통계',
     helpImproveBlessingStatsHint:
       '최대 레벨 색상 횟수와 블링 획득량을 익명으로 전송하여 무지개 확률 확인 및 추천 전략 최적화에 활용합니다(UID나 기기 정보 미포함).',
@@ -1344,10 +1344,10 @@ export default {
       '프로그램 디렉터리에서 MaaFramework 라이브러리(maafw/libMaaFramework.so)를 찾지 못했습니다. MAAFW_LINUX_DIR 설정을 확인하거나 Linux용 MaaFramework 라이브러리를 maafw 디렉터리에 배치한 뒤 다시 시도해 주세요.',
     packageGuideTitle: '올바른 파일 이름을 확인하세요:',
     packageFullLine: '✅ 전체 패키지: MaaPetit-vX.X.X-win-x86_64.zip',
-    packagePatchLine: '❌ 증분 패치: *-from-v*.patch.zip (앱 내 자동 업데이트 전용)',
+    forkPackagePatchLine: '증분 패치(*-from-v*.patch.zip)는 단독으로 실행할 수 없습니다.',
     patchOverlayToast:
       '폴더에 증분 패치 파일(changes.json)이 남아 있습니다. 파일 불일치를 방지하려면 앱 내 자동 업데이트나 전체 패키지로 덮어쓰세요.',
-    downloadFull: '전체 패키지 다운로드',
+    buildGuide: '빌드 안내',
     hint: '팁: "D:\\MaaXXX"와 같은 전용 폴더에 압축을 푸는 것이 좋습니다. 관리하기 쉽도록 바탕화면이나 다운로드 폴더는 피하세요.',
     exit: '종료',
   },

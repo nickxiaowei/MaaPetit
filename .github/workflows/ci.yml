@@ -25,12 +25,12 @@ jobs:
       docs: ${{ steps.changes.outputs.docs }}
       github_yaml: ${{ steps.changes.outputs.github_yaml }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0
           filter: blob:none
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Detect changed areas
         id: changes
         env:
@@ -149,10 +149,10 @@ jobs:
     env:
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -173,30 +173,29 @@ jobs:
       run:
         working-directory: client
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
       - name: Install pinned pnpm
         id: pnpm
         run: |
-          version=$(node -p "const pm = require('./package.json').packageManager || ''; const m = pm.match(/^pnpm@(\d+\.\d+\.\d+)/); if (!m) process.exit(1); m[1]")
-          npm install --global --no-audit --no-fund --loglevel=error "pnpm@${version}"
-          echo "store=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v5
+          store=$(corepack pnpm store path --silent)
+          echo "store=$store" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: ${{ steps.pnpm.outputs.store }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('client/pnpm-lock.yaml') }}
           restore-keys: |
             ${{ runner.os }}-pnpm-store-
       - name: Install client dependencies
-        run: pnpm install --frozen-lockfile
+        run: corepack pnpm install --frozen-lockfile --ignore-scripts
       - name: Typecheck and build frontend
-        run: pnpm run build
+        run: corepack pnpm run build
       - name: Run frontend unit tests
-        run: pnpm test
+        run: corepack pnpm test
 
   rust-checks:
     name: Rust Check & Unit Tests
@@ -208,28 +207,14 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_TERM_COLOR: always
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
-      - name: Exclude Rust build dirs from Windows Defender
-        shell: pwsh
-        run: |
-          try {
-            $paths = @(
-              $env:GITHUB_WORKSPACE,
-              (Join-Path $env:USERPROFILE '.cargo')
-            ) | Where-Object { $_ }
-            foreach ($p in $paths) {
-              Add-MpPreference -ExclusionPath $p -ErrorAction SilentlyContinue
-            }
-          } catch {
-            Write-Warning "Skipping Windows Defender exclusion: $_"
-          }
       - name: Install pinned Rust toolchain
         shell: pwsh
         run: rustup show
       - name: Restore Rust compilation cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: client/src-tauri
           prefix-key: v1-rust-ci

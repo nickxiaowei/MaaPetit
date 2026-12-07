@@ -1,8 +1,6 @@
 param(
     [ValidateSet('Check', 'Runtime', 'Build', 'Local', 'Package')]
     [string]$Action = 'Package',
-    [string]$ClientCache = '',
-    [string]$SaveClientCache = '',
     [string]$PnpmStore = '',
     [ValidateSet('Auto', 'Required', 'Skip')]
     [string]$InstallerMode = 'Auto'
@@ -13,6 +11,7 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $originalPath = $env:PATH
 $originalRustupHome = $env:RUSTUP_HOME
 $originalCargoHome = $env:CARGO_HOME
+$buildTools = $null
 
 function Invoke-BuildStep {
     param([string]$Program, [string[]]$Arguments)
@@ -81,20 +80,15 @@ try {
         Invoke-BuildStep 'uv' @('run', '--no-project', 'python', 'scripts/release.py', 'prepare', '--output', $runtimeOutput)
         return
     }
-    if ($Action -eq 'Package' -and $ClientCache) {
-        & uv run --no-project python scripts/release.py check-client-cache --dir $ClientCache
-        if ($LASTEXITCODE -eq 0) {
-            Invoke-BuildStep 'uv' @('run', '--no-project', 'python', 'scripts/release.py', 'package', '--client-cache', $ClientCache, '--installer', $InstallerMode.ToLowerInvariant())
-            return
-        }
-        Write-Host "Prebuilt client cache unavailable; building desktop client from source."
-    }
-
     # Toolchain bootstrap: accept a matching system toolchain; otherwise activate or
     # download a project-local copy under .build/ (never touch the user's system PATH).
     $expectedNode = 'v' + (Get-Content -LiteralPath '.node-version' -Raw).Trim()
-    $actualNode = "$(cmd /c 'node --version 2>nul')".Trim()
-    if ($LASTEXITCODE -ne 0) { $actualNode = '' }
+    $actualNode = ''
+    $systemNode = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($systemNode) {
+        $actualNode = ([string](& $systemNode.Source --version)).Trim()
+        if ($LASTEXITCODE -ne 0) { $actualNode = '' }
+    }
     if ($actualNode -ne $expectedNode) {
         $nodeRoot = Join-Path $projectRoot '.build/node-portable'
         $nodeDirName = 'node-' + $expectedNode + '-win-x64'
@@ -104,22 +98,18 @@ try {
             New-Item -ItemType Directory -Path $nodeRoot -Force | Out-Null
             $nodeZipName = $nodeDirName + '.zip'
             $nodeZip = Join-Path $nodeRoot $nodeZipName
-            Invoke-WebDownload ('https://nodejs.org/dist/' + $expectedNode + '/' + $nodeZipName) $nodeZip
-            $sumsFile = Join-Path $nodeRoot 'SHASUMS256.txt'
-            Invoke-WebDownload ('https://nodejs.org/dist/' + $expectedNode + '/SHASUMS256.txt') $sumsFile
-            $expectedSum = ''
-            foreach ($line in (Get-Content -LiteralPath $sumsFile)) {
-                if ($line -match ('^\s*([0-9a-f]{64})\s+\*?' + [regex]::Escape($nodeZipName) + '\s*$')) {
-                    $expectedSum = $Matches[1]
-                    break
-                }
+            # Release checksum from Node.js SHASUMS256.txt for this exact archive.
+            if ($expectedNode -ne 'v24.13.0') {
+                throw "No portable Node.js checksum is pinned for $expectedNode. Install that version before building."
             }
+            $expectedSum = 'ca2742695be8de44027d71b3f53a4bdb36009b95575fe1ae6f7f0b5ce091cb88'
+            Invoke-WebDownload ('https://nodejs.org/dist/' + $expectedNode + '/' + $nodeZipName) $nodeZip
             $actualSum = (Get-FileHash -LiteralPath $nodeZip -Algorithm SHA256).Hash.ToLowerInvariant()
             if ($expectedSum -ne $actualSum) {
                 throw "SHA-256 mismatch for $nodeZipName (expected $expectedSum, got $actualSum)."
             }
             Expand-Archive -LiteralPath $nodeZip -DestinationPath $nodeRoot -Force
-            Remove-Item -LiteralPath $nodeZip, $sumsFile -Force
+            Remove-Item -LiteralPath $nodeZip -Force
         }
         $env:PATH = $nodeDir + ';' + $env:PATH
         Write-Host "Using project-local Node.js ${expectedNode}: $nodeDir"
@@ -133,9 +123,13 @@ try {
     if ((Get-Content -LiteralPath 'rust-toolchain.toml' -Raw) -match 'channel\s*=\s*"([^"]+)"') {
         $rustChannel = $Matches[1]
     }
-    $actualCargo = "$(cmd /c 'cargo --version 2>nul')".Trim()
-    $cargoMatches = ($LASTEXITCODE -eq 0 -and $rustChannel -and
-        $actualCargo -match ('^cargo ' + [regex]::Escape($rustChannel) + '\s'))
+    $actualCargo = ''
+    $systemCargo = Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue
+    if ($systemCargo) {
+        $actualCargo = ([string](& $systemCargo.Source --version)).Trim()
+        if ($LASTEXITCODE -ne 0) { $actualCargo = '' }
+    }
+    $cargoMatches = ($rustChannel -and $actualCargo -match ('^cargo ' + [regex]::Escape($rustChannel) + '\s'))
     if (-not $cargoMatches) {
         # Prefer an existing project-local toolchain; download one only when absent.
         $localCargoBin = Join-Path $projectRoot '.build/cargo/bin'
@@ -146,7 +140,12 @@ try {
             Write-Host "Installing project-local Rust $rustChannel into .build/ via rustup (--no-modify-path) ..."
             New-Item -ItemType Directory -Path (Join-Path $projectRoot '.build') -Force | Out-Null
             $rustupInit = Join-Path $projectRoot '.build/rustup-init.exe'
-            Invoke-WebDownload 'https://win.rustup.rs/x86_64' $rustupInit
+            $rustupUrl = 'https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-pc-windows-msvc/rustup-init.exe'
+            $rustupHash = '88d8258dcf6ae4f7a80c7d1088e1f36fa7025a1cfd1343731b4ee6f385121fc0'
+            Invoke-WebDownload $rustupUrl $rustupInit
+            if ((Get-FileHash -LiteralPath $rustupInit -Algorithm SHA256).Hash -ne $rustupHash) {
+                throw 'Project-local Rust installer SHA-256 mismatch.'
+            }
             $env:RUSTUP_HOME = Join-Path $projectRoot '.build/rustup'
             $env:CARGO_HOME = Join-Path $projectRoot '.build/cargo'
             & $rustupInit -y --no-modify-path --profile minimal --default-host x86_64-pc-windows-msvc --default-toolchain $rustChannel
@@ -162,30 +161,25 @@ try {
     }
     Invoke-BuildStep 'cargo' @('--version')
 
-    # Install pnpm directly: npx's temporary cache lock can fail on Windows runners.
     $packageManager = (Get-Content -LiteralPath 'client/package.json' -Raw | ConvertFrom-Json).packageManager
-    if ($packageManager -notmatch '^pnpm@(\d+\.\d+\.\d+)(?:\+sha512\.[0-9a-f]+)?$') {
-        throw 'client/package.json must pin an exact pnpm version in packageManager.'
+    if ($packageManager -notmatch '^pnpm@(\d+\.\d+\.\d+)\+sha512\.([0-9a-f]{128})$') {
+        throw 'client/package.json must pin an exact pnpm version and SHA-512 in packageManager.'
     }
     $expectedPnpm = $Matches[1]
-    $buildTools = Join-Path $projectRoot '.build/build-tools'
+    $expectedPnpmHash = $Matches[2]
+    $buildTools = Join-Path $projectRoot ('.build/build-tools/' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $buildTools -Force | Out-Null
     $npmCache = Join-Path $projectRoot '.build/npm-cache'
+    $pnpmArchive = Join-Path $buildTools "pnpm-$expectedPnpm.tgz"
+    Invoke-BuildStep 'npm.cmd' @('pack', '--pack-destination', $buildTools, '--cache', $npmCache,
+        '--ignore-scripts', "pnpm@$expectedPnpm")
+    if ((Get-FileHash -LiteralPath $pnpmArchive -Algorithm SHA512).Hash -ne $expectedPnpmHash) {
+        throw "pnpm $expectedPnpm SHA-512 does not match client/package.json."
+    }
+    Invoke-BuildStep 'npm.cmd' @('install', '--prefix', $buildTools, '--cache', $npmCache,
+        '--no-save', '--no-package-lock', '--ignore-scripts', '--no-audit', '--no-fund', $pnpmArchive)
     $pnpmBin = Join-Path $buildTools 'node_modules/.bin'
     $pnpmCommand = Join-Path $pnpmBin 'pnpm.cmd'
-    $actualPnpm = ''
-    if (Test-Path -LiteralPath $pnpmCommand) {
-        $actualPnpm = [string](& $pnpmCommand --version)
-        if ($LASTEXITCODE -ne 0) { $actualPnpm = '' }
-    }
-    if ($actualPnpm.Trim() -ne $expectedPnpm) {
-        Invoke-BuildStep 'npm.cmd' @('install', '--prefix', $buildTools, '--cache', $npmCache,
-            '--no-save', '--no-package-lock', '--ignore-scripts', '--no-audit', '--no-fund',
-            "pnpm@$expectedPnpm")
-        $actualPnpm = [string](& $pnpmCommand --version)
-        if ($LASTEXITCODE -ne 0 -or $actualPnpm.Trim() -ne $expectedPnpm) {
-            throw "Use pnpm $expectedPnpm for this build (found $actualPnpm)."
-        }
-    }
     # Tauri's beforeBuildCommand also needs the same pnpm on its inherited PATH.
     $env:PATH = $pnpmBin + ';' + $env:PATH
     Push-Location -LiteralPath (Join-Path $projectRoot 'client')
@@ -208,15 +202,14 @@ try {
         Update-LocalClient
     }
     if ($Action -eq 'Package') {
-        $packageArgs = @('run', '--no-project', 'python', 'scripts/release.py', 'package', '--installer', $InstallerMode.ToLowerInvariant())
-        if ($SaveClientCache) {
-            $packageArgs += @('--save-client-cache', $SaveClientCache)
-        }
-        Invoke-BuildStep 'uv' $packageArgs
+        Invoke-BuildStep 'uv' @('run', '--no-project', 'python', 'scripts/release.py', 'package', '--installer', $InstallerMode.ToLowerInvariant())
     }
 } finally {
     $env:PATH = $originalPath
     $env:RUSTUP_HOME = $originalRustupHome
     $env:CARGO_HOME = $originalCargoHome
+    if ($buildTools) {
+        Remove-Item -LiteralPath $buildTools -Recurse -Force -ErrorAction SilentlyContinue
+    }
     Pop-Location
 }

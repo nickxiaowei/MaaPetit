@@ -1,6 +1,6 @@
 # 系统架构
 
-MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理、实时日志与离线规划工作台；Tauri Rust 宿主管理原生控制器生命周期、HDR GPU 色调映射、鼠标钩子与局域网 Web 服务；MaaFramework 负责窗口截图分发、OCR 与流水线调度；Python Agent 子进程承载具体的游戏视觉识别、3D 寻路与输入控制。
+MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理、实时日志与离线规划工作台；Tauri Rust 宿主管理原生控制器生命周期、HDR GPU 色调映射、鼠标钩子与本地数据；MaaFramework 负责窗口截图分发、OCR 与流水线调度；Python Agent 子进程承载具体的游戏视觉识别、3D 寻路与输入控制。
 
 ## 四层协作拓扑
 
@@ -9,15 +9,15 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
 |                    React 19 + Zustand 前端 (client/src/)                |
 |   任务队列 / 常驻辅助 / 钓鱼统计 / 三大离线规划工作台 / 8 套强调色主题   |
 +------------------------+------------------------------+-----------------+
-                         | Tauri IPC (桌面端)           | HTTP + /ws (浏览器远程端)
-                         v                              v
+                                     | Tauri IPC (桌面端)
+                                     v
 +-------------------------------------------------------------------------+
 |                 Tauri 2 Rust 宿主 mxu (client/src-tauri/)               |
-|  +---------------------------+  +------------------+  +---------------+ |
-|  | commands/ (26 个命令模块) |  | hdr/ (7 个模块)  |  | web_server.rs | |
-|  | 实例生命周期 / 在线增量更新|  | WGC FP16 + D3D11 |  | Axum :12701   | |
-|  | Sentry 匿名遥测 / 统计读写 |  | CustomController |  | ws_broadcast  | |
-|  +-------------+-------------+  +--------+---------+  +---------------+ |
+|  +---------------------------+  +------------------+ |
+|  | commands/ (26 个命令模块) |  | hdr/ (7 个模块)  | |
+|  | 实例生命周期 / 本地配置|  | WGC FP16 + D3D11 | |
+|  | Sentry 匿名遥测 / 统计读写 |  | CustomController | |
+|  +-------------+-------------+  +--------+---------+ |
 |                |                         |                              |
 |                +------------+------------+    +-----------------------+ |
 |                             |                 | mouse_guard.rs        | |
@@ -41,9 +41,9 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
 
 ## 前端层（`client/src/`）
 
-前端基于 React 19、TypeScript 5.8、Vite 7、Tailwind CSS 4 与 Zustand 5 构建，支持桌面与浏览器双通道通信：
+前端基于 React 19、TypeScript 5.8、Vite 7、Tailwind CSS 4 与 Zustand 5 构建，通过 Tauri 命令与桌面宿主通信：
 
-- **桌面与远程同源**：在 Tauri WebView2 内运行时直接调用 `@tauri-apps/api` IPC 命令；在外部浏览器打开局域网地址时，自动切换为请求 Rust Axum 暴露的 REST 接口与 `/ws` WebSocket 实时流，两套入口共用同一份前端组件与状态机。
+- **桌面通信**：在 Tauri WebView2 内通过 `@tauri-apps/api` 调用 Rust IPC 命令。
 - **纯前端离线规划工作台**：农作物与堆肥（`cropPlantingData.ts`，17 种作物、153 种果实条目、5 档保底表、12 级路线）、花朵杂交（`flowerHybrid.ts`，13 个花系、17 条顶层配方组）和料理食谱（`cuisineRecipes.ts`，165 道料理、4 类厨具、8 类 Buff）全部在前端本地解算，无需连接游戏即可独立使用。
 - **主题系统**：`client/src/themes/` 内置 8 套强调色预设（默认 `quece`，以及 `petit`、`starlight`、`sakura`、`terracotta`、`violet`、`twilight`、`crimson`），统一适配亮色与暗色高对比度色板。
 
@@ -51,7 +51,7 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
 
 桌面二进制包名为 `mxu`（构建后在发布包中重命名为 `MaaPetit.exe`）。除 `lib.rs` 与 `main.rs` 外，主要模块包括：
 
-- `commands/`（26 个子模块）：封装 MaaFramework 实例管理（`maa_core.rs`、`maa_agent.rs`）、在线增量更新与多线路测速（`update.rs`、`update_mirrors.rs`）、钓鱼统计（`fishing_stats.rs`）、失败现场打包上传（`task_diagnostics.rs`、`diagnostic_upload.rs`）和匿名遥测（`telemetry.rs`）。
+- `commands/`（26 个子模块）：封装 MaaFramework 实例管理（`maa_core.rs`、`maa_agent.rs`）、钓鱼统计（`fishing_stats.rs`）、失败现场打包上传（`task_diagnostics.rs`、`diagnostic_upload.rs`）和匿名遥测（`telemetry.rs`）。
 - `mouse_guard.rs`：在独立线程维护 Windows `WH_MOUSE_LL` 低级鼠标钩子，通过共享内存与 Python Agent 协同保护点击瞬间不被物理手部移动带偏。
 - `webview2/`（`detection.rs`、`dialog.rs`、`install.rs`、`mod.rs`）：启动前探测系统 WebView2 Runtime，缺失时弹窗引导下载。
 - **受限环境兼容细节**：`Cargo.toml` 中 `tauri-plugin-http` 显式关闭默认 `cookies` 特性，避免插件初始化时在 `%LOCALAPPDATA%\org.maapetit.desktop\.cookies` 触发权限异常（`os error 5`）导致客户端启动崩溃。
@@ -69,16 +69,6 @@ Windows 开启系统 HDR 后，传统 8-bit 截图路径会出现高光裁切、
 | `controller_proxy.rs` | 直接调用 `maa_framework::sys::MaaCustomControllerCreate` 构建代理控制器，使用 `MaaImageBufferSetRawData(..., CV_8UC3=16)` 直写裸像素内存，绕过高层回调封装的强制 PNG 编码与解码往返。内层 `Win32Controller` 强制 `set_screenshot_use_raw_size(true)` 保持 1:1 客户区坐标，仅在外层设置 `display_short_side: 720` 避免二次缩放。内置 `Transient`（连续 5 次重建帧池）、`WindowUnavailable`、`DeviceLost`（冷却 5 秒）与 `Fatal`（30 秒 -> 60 秒 -> 暂停直至模式或显示器句柄变更）四级退避状态机。 |
 | `ffi.rs` | 提供 `MaaCustomControllerCallbacks` 的 `extern "C"` 跳板函数，所有跨 FFI 回调入口均包裹 `catch_unwind`，杜绝 panic 跨越 C ABI 造成未定义行为。 |
 | `managed.rs` | 定义按字段声明顺序析构的 `ControllerBound<H, ManagedController>` RAII 守卫，导出 `BoundTasker` 与 `BoundAgentClient`。Rust 保证字段 `handle`（C++ `Tasker` 或 `AgentClient`）严格先于 `_controller` 析构，随后 `HdrControllerHandle::drop` 按 `ClearSinks -> 释放回调 -> MaaControllerDestroy -> 释放上下文` 顺序清理，避免悬空指针（UAF）。 |
-
-## Axum 局域网 Web 服务（`web_server.rs` / `ws_broadcast.rs`）
-
-Rust 宿主在独立的 Tokio 异步任务中启动基于 Axum 0.7 的 HTTP 与 WebSocket 服务，不阻塞桌面主窗口启动：
-
-- **绑定地址与端口**：默认端口 `DEFAULT_PORT = 12701`；若端口已被占用，自动顺延尝试 `12702`、`12703` 直至绑定成功。`allowLanAccess` 关闭（默认）时仅绑定 `127.0.0.1`；开启后绑定 `0.0.0.0`，允许同一局域网内的手机或平板浏览器访问。修改端口或局域网开关后需重启客户端生效。
-- **核心路由**：
-  - 配置与业务数据：`GET /interface`、`GET|PUT|POST /config`、`GET /account-state`、`GET /fishing-stats`、`POST /fishing-stats/clear`、`GET /background-image` 以及日志与心跳查询接口。
-  - MaaFramework 控制：`GET /maa/state`、`GET /maa/initialized`、`GET /maa/devices`、`GET /maa/windows`、`PUT|DELETE /maa/instances/:id`，以及实例级子路由 `/maa/instances/:id/connect`、`/resource/load`、`/tasks/run`、`/tasks/start`、`/tasks/stop` 和截图预览接口。
-  - 实时广播：`GET /ws` 升级为 WebSocket 连接，由 `ws_broadcast.rs` 推送任务状态变更、焦点步骤消息与运行日志；其余静态路径回退托管前端构建产物。
 
 ## Python Agent 核心基础设施（`maapetit.agent`）
 

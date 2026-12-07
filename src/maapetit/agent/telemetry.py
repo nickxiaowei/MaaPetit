@@ -1,11 +1,8 @@
 """Lightweight, PII-free structured JSON telemetry for MaaPetit tasks & modules.
 
-Registration-free module safe to import from task actions, resident assist, and
-navigation helpers. Strictly requires user opt-in (`PI_MAAPETIT_COASTAL_SAMPLES=1`),
-release build (`PI_MAAPETIT_DEV_MODE!=1`), and a valid HTTPS diagnostics endpoint
-(derived automatically from `PI_MAAPETIT_TELEMETRY_URL` or
-`PI_MAAPETIT_COASTAL_UPLOAD_URL`). Never collects UIDs, account names, file paths,
-or chat text, and silently ignores any network errors.
+Registration-free module used by task actions, resident assist, and navigation.
+Sending requires recorded consent, a release build, and an HTTPS diagnostics
+endpoint. Payloads contain task counters and environment data.
 """
 from __future__ import annotations
 
@@ -25,6 +22,7 @@ import urllib.request
 from maapetit.agent.coastal_samples import (
     _QUOTA_FILE as _SAMPLE_QUOTA_FILE,
     _load_quota_state as _load_sample_quota_state,
+    coastal_telemetry_allowed,
     collect_environment_metadata,
 )
 from maapetit.paths import app_root
@@ -71,9 +69,7 @@ def resolve_telemetry_url() -> str:
 
 
 def telemetry_enabled() -> bool:
-    enabled_env = os.environ.get("PI_MAAPETIT_COASTAL_SAMPLES", "0").strip()
-    dev_env = os.environ.get("PI_MAAPETIT_DEV_MODE", "0").strip()
-    return enabled_env == "1" and dev_env != "1" and bool(resolve_telemetry_url())
+    return bool(resolve_telemetry_url()) and coastal_telemetry_allowed()
 
 
 _WIN_DRIVE_PATH_RE = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z]:[\\/]")
@@ -122,13 +118,13 @@ def _sanitize_value(value, *, depth: int = 0):
         out: dict[str, object] = {}
         for k, v in list(value.items())[:32]:
             ks = str(k).strip()[:40]
-            if not ks:
+            if not ks or "/" in ks or "\\" in ks:
                 continue
             sv = _sanitize_value(v, depth=depth + 1)
             if sv is not None:
                 out[ks] = sv
         return out
-    return _sanitize_str(str(value))
+    return None
 
 
 def _classify_aspect(w: int, h: int) -> str:
@@ -293,6 +289,8 @@ def _reserve_telemetry_slot(
 
 
 def _post_event(url: str, body: bytes, version: str, client_id: str) -> None:
+    if not coastal_telemetry_allowed():
+        return
     try:
         req = urllib.request.Request(
             url,

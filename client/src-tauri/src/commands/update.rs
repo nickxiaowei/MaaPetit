@@ -129,13 +129,16 @@ fn extract_zip_file(zip_path: &str, dest_dir: &str) -> Result<(), String> {
         let mut file = archive
             .by_index(i)
             .map_err(|e| format!("无法读取 ZIP 条目 {}: {}", i, e))?;
+        let name = file
+            .name()
+            .map_err(|error| format!("无法读取 ZIP 条目名称 {i}: {error}"))?;
 
         let outpath = match file.enclosed_name() {
             Some(path) => std::path::Path::new(dest_dir).join(path),
-            None => return Err(format!("更新包文件路径无效：{}", file.name())),
+            None => return Err(format!("更新包文件路径无效：{name}")),
         };
 
-        if file.name().ends_with('/') {
+        if name.ends_with('/') {
             // 目录
             std::fs::create_dir_all(&outpath)
                 .map_err(|e| format!("无法创建目录 [{}]: {}", outpath.display(), e))?;

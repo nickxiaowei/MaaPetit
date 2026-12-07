@@ -9,16 +9,15 @@ on:
 
 permissions:
   contents: read
-  # MirrorChyan action uses issues: write when reporting upload failures.
   issues: write
 
 jobs:
   mirrorchyan:
-    if: ${{ github.repository_owner == 'architect9331' }}
+    if: ${{ github.repository == 'architect9331/MaaPetit' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: MirrorChyan/uploading-action@v1
+      - uses: MirrorChyan/uploading-action@98687c3f5b053b15047b8d8a9ef12e73e787d5f1 # v1
         with:
           filetype: latest-release
           filename: MaaPetit-v*-win-x86_64.zip

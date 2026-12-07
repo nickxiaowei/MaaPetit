@@ -24,6 +24,7 @@ import {
   Store,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
+import { PROJECT_UPDATES_ENABLED } from '@/services/updateService';
 import { useShallow } from 'zustand/react/shallow';
 import { ContextMenu, useContextMenu, type MenuItem } from './ContextMenu';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -539,7 +540,7 @@ export function TabBar() {
         >
           <BarChart3 className="w-5 h-5" />
         </button>
-        <TopBarUpdateIndicator placement="tabbar" />
+        {PROJECT_UPDATES_ENABLED && <TopBarUpdateIndicator placement="tabbar" />}
         {/* 最近关闭按钮 - 仅在有记录时显示 */}
         {recentlyClosed.length > 0 && (
           <button

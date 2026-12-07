@@ -110,8 +110,8 @@
           "file": "manual/settings.md",
           "title": { "zh-cn": "设置、主题与更新", "en-us": "Settings, Themes & Updates" },
           "description": {
-            "zh-cn": "外观配色、游戏键位、快捷键、Web 远程服务、在线增量更新与诊断采样。",
-            "en-us": "Appearance themes, game keybinds, hotkeys, local web server, incremental updates, and diagnostics."
+            "zh-cn": "外观配色、游戏键位、快捷键、本 fork 的更新方式与诊断。",
+            "en-us": "Appearance themes, game keybinds, hotkeys, this fork’s update process, and diagnostics."
           }
         },
         {
@@ -194,8 +194,8 @@
           "file": "develop/architecture.md",
           "title": { "zh-cn": "系统架构", "en-us": "Architecture" },
           "description": {
-            "zh-cn": "桌面端 Tauri/React/Rust、HDR CustomController、Python Agent、Web 服务与遥测边界。",
-            "en-us": "Tauri/React/Rust client, HDR CustomController, Python Agent, web server, and telemetry boundaries."
+            "zh-cn": "桌面端 Tauri/React/Rust、HDR CustomController、Python Agent 与遥测边界。",
+            "en-us": "Tauri/React/Rust client, HDR CustomController, Python Agent, and telemetry boundaries."
           }
         },
         {

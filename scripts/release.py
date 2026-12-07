@@ -460,69 +460,6 @@ def collect_dependency_licenses(output: Path):
     print(f"Preserved license files for {len(index)} installed JS/Rust dependencies.", flush=True)
 
 
-CLIENT_CACHE_SCHEMA = 1
-
-
-def expected_client_version() -> str:
-    return read_json(ROOT / "client/package.json")["version"]
-
-
-def validate_client_cache(cache_dir: Path) -> tuple[Path, Path]:
-    cache_dir = cache_dir.resolve()
-    meta_path = cache_dir / "meta.json"
-    exe_path = cache_dir / "mxu.exe"
-    licenses_dir = cache_dir / "licenses/dependencies"
-    index_path = licenses_dir / "index.json"
-    for required in (meta_path, exe_path, index_path):
-        if not required.is_file():
-            raise ValueError(f"Client cache missing {required.name}: {required}")
-    meta = read_json(meta_path)
-    if meta.get("schema_version") != CLIENT_CACHE_SCHEMA:
-        raise ValueError(f"Unsupported client cache schema_version: {meta.get('schema_version')}")
-    expected_version = expected_client_version()
-    if meta.get("client_version") != expected_version:
-        raise ValueError(f"Client cache version mismatch: cached {meta.get('client_version')} != {expected_version}")
-    if sha256(exe_path) != meta.get("exe_sha256"):
-        raise ValueError("Client cache mxu.exe SHA-256 mismatch")
-    if sha256(index_path) != meta.get("licenses_index_sha256"):
-        raise ValueError("Client cache licenses index SHA-256 mismatch")
-    entries = read_json(index_path)
-    if not isinstance(entries, list) or not entries:
-        raise ValueError("Client cache licenses index is empty or invalid")
-    for entry in entries:
-        for notice in entry.get("notices", []):
-            notice_path = (cache_dir / notice).resolve()
-            if not notice_path.is_relative_to(licenses_dir) or not notice_path.is_file():
-                raise ValueError(f"Client cache missing license notice: {notice}")
-    return exe_path, licenses_dir
-
-
-def save_client_cache(cache_dir: Path, executable: Path, licenses_dir: Path):
-    cache_dir = cache_dir.resolve()
-    temp_dir = cache_dir.with_name(f"{cache_dir.name}.tmp-{uuid.uuid4().hex[:8]}")
-    try:
-        temp_dir.mkdir(parents=True, exist_ok=True)
-        cached_exe = temp_dir / "mxu.exe"
-        cached_licenses = temp_dir / "licenses/dependencies"
-        shutil.copy2(executable, cached_exe)
-        shutil.copytree(licenses_dir, cached_licenses)
-        meta = {
-            "schema_version": CLIENT_CACHE_SCHEMA,
-            "client_version": expected_client_version(),
-            "exe_sha256": sha256(cached_exe),
-            "licenses_index_sha256": sha256(cached_licenses / "index.json"),
-        }
-        (temp_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        if cache_dir.exists():
-            shutil.rmtree(cache_dir)
-        cache_dir.parent.mkdir(parents=True, exist_ok=True)
-        temp_dir.replace(cache_dir)
-    except Exception:
-        if temp_dir.exists():
-            shutil.rmtree(temp_dir, ignore_errors=True)
-        raise
-
-
 def find_makensis() -> Path | None:
     candidates = [os.environ.get("MAAPETIT_MAKENSIS"), shutil.which("makensis.exe"), shutil.which("makensis")]
     if nsisdir := os.environ.get("NSISDIR"):
@@ -620,30 +557,20 @@ def installer_from_input(input_path: Path, output: Path | None = None) -> Path:
         return build_installer(stage, version, output or ROOT / "artifacts" / f"MaaPetit-v{version}-win-x86_64-setup.exe")
 
 
-def package(executable: Path, *, client_cache: Path | None = None, save_cache: Path | None = None,
+def package(executable: Path, *,
             installer_mode: Literal["auto", "required", "skip"] = "auto"):
     if installer_mode not in {"auto", "required", "skip"}:
         raise ValueError("Invalid installer mode")
     compiler = None if installer_mode == "skip" else find_makensis()
     if installer_mode == "required" and compiler is None:
         raise FileNotFoundError("NSIS 3 makensis.exe is required for this package build")
-    cached_licenses: Path | None = None
-    if client_cache is not None:
-        executable, cached_licenses = validate_client_cache(client_cache)
-    elif not executable.is_file():
+    if not executable.is_file():
         raise FileNotFoundError(f"Build the desktop client first: {executable}")
     files = verify_source()
     version = read_json(ROOT / "interface.json")["version"]
     stage = prepare(ROOT / ".build/staging" / uuid.uuid4().hex, verify=False)
     shutil.copy2(executable, stage / "MaaPetit.exe")
-    if cached_licenses is not None:
-        shutil.copytree(cached_licenses, stage / "licenses/dependencies", dirs_exist_ok=True)
-        print(f"Reused verified prebuilt desktop client cache: {client_cache}", flush=True)
-    else:
-        collect_dependency_licenses(stage)
-        if save_cache is not None:
-            save_client_cache(save_cache, executable, stage / "licenses/dependencies")
-            print(f"Saved prebuilt desktop client cache: {save_cache}", flush=True)
+    collect_dependency_licenses(stage)
     # Runtime checks produce logs; only selected release files enter the archive.
     release_files = [path for path in stage.rglob("*") if path.is_file()
                      and path.relative_to(stage).parts[0] not in ("debug", "cache", "config", "logs")
@@ -674,18 +601,12 @@ def main():
     runtime.add_argument("--output", type=Path, required=True)
     verify = sub.add_parser("verify-runtime", help="Verify an already prepared runtime")
     verify.add_argument("--output", type=Path, required=True)
-    check_cache = sub.add_parser("check-client-cache", help="Validate a cached prebuilt desktop client")
-    check_cache.add_argument("--dir", type=Path, required=True)
     release = sub.add_parser("package", help="Package a newly built executable with a clean runtime")
     release.add_argument("--executable", type=Path, default=ROOT / "client/src-tauri/target/release/mxu.exe")
     release.add_argument("--installer", choices=("auto", "required", "skip"), default="auto")
     installer = sub.add_parser("installer", help="Build an NSIS installer from a portable ZIP or clean staged runtime")
     installer.add_argument("--input", type=Path, required=True)
     installer.add_argument("--output", type=Path)
-    release.add_argument("--client-cache", type=Path, default=None,
-                         help="Reuse a verified prebuilt client cache directory (mxu.exe + dependency licenses)")
-    release.add_argument("--save-client-cache", type=Path, default=None,
-                         help="Save freshly built mxu.exe and dependency licenses to a cache directory")
     args = parser.parse_args()
     if args.command == "check":
         files = verify_source()
@@ -697,20 +618,11 @@ def main():
         prepare(args.output)
     elif args.command == "verify-runtime":
         verify_runtime(args.output)
-    elif args.command == "check-client-cache":
-        try:
-            exe_path, _ = validate_client_cache(args.dir)
-        except (OSError, ValueError) as error:
-            print(f"Client cache unavailable: {error}", flush=True)
-            sys.exit(1)
-        print(f"Client cache verified: {exe_path} ({expected_client_version()})", flush=True)
     elif args.command == "installer":
         print(f"Installer: {installer_from_input(args.input, args.output)}", flush=True)
     else:
         package(
             args.executable.resolve(),
-            client_cache=args.client_cache.resolve() if args.client_cache else None,
-            save_cache=args.save_client_cache.resolve() if args.save_client_cache else None,
             installer_mode=args.installer,
         )
 
