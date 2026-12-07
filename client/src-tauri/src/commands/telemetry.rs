@@ -7,12 +7,12 @@
 //! - DSN 仅来自 interface.json 的 `telemetry.sentry.dsn`；空 DSN 或未开启时不初始化、不上报。
 //! - 初始化发生在 Tauri `setup()`（早于前端），使 WebView 起来之前的崩溃也能覆盖。
 //! - 用户开关（帮助改进软件）与构建期闸门（调试 / 开发版本）都在本模块判定。
-//! - `send_default_pii = false`；结构化日志与截图附件均随现有“帮助改进软件”开关启停。
+//! - `send_default_pii = false`；结构化日志随现有“帮助改进软件”开关启停。
 //! - 网络：SDK 后台异步发送、队列有界，不阻塞主流程；`shutdown_timeout` 设小值避免退出卡顿。
 //! - 事件模型：一次整批运行 = 一个 Transaction，每个 SavedTask = 一个 child Span，
 //!   每个需要上报的 pipeline 节点 = 该任务 Span 下的一个 child Span。
 //! - 节点是否上报由 PI v2.9.1 的 `focus.trace` 决定：失败节点默认报，其余消息需显式开启。
-//! - 外层 SavedTask 终态失败时再产生一条可聚类的 Error Event，并可附任务级诊断证据。
+//! - 外层 SavedTask 终态失败时再产生一条可聚类的 Error Event。
 
 mod hardware;
 mod lifecycle;
@@ -20,8 +20,8 @@ mod lifecycle;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use sentry::protocol::SpanStatus;
@@ -30,9 +30,7 @@ use sha2::{Digest, Sha256};
 
 use self::hardware::{cached_hardware, HardwareInfo};
 use self::lifecycle::Lifecycle;
-use super::task_diagnostics::{
-    self, ImageBundle, ImageBundleError, RouteTelemetryStart, TaskEvidenceStart,
-};
+use super::task_diagnostics::{self, RouteTelemetryStart};
 use super::types::ControllerInfo;
 use super::utils::get_logs_dir;
 use super::AppConfigState;
@@ -42,26 +40,16 @@ static TELEMETRY_GUARD: Mutex<Option<sentry::ClientInitGuard>> = Mutex::new(None
 /// 最近一次初始化配置，供运行时重新开启使用。
 static TELEMETRY_CONFIG: Mutex<Option<TelemetryInitConfig>> = Mutex::new(None);
 static LIFECYCLE: Lifecycle = Lifecycle::new();
-/// 错误与运行诊断开关（崩溃、任务 Span、失败事件与截图）。
+/// 错误与运行诊断开关（崩溃、任务 Span与失败事件）。
 static DIAGNOSTICS_ENABLED: AtomicBool = AtomicBool::new(false);
-/// 每次用户切换错误诊断开关时递增，用于在途外部截图上传立即取消。
-static DIAGNOSTICS_CONSENT_EPOCH: AtomicU64 = AtomicU64::new(0);
 /// 路线与坐标调优遥测开关（航点偏移、脱困与采集交互统计）。
 static ROUTE_TELEMETRY_ENABLED: AtomicBool = AtomicBool::new(false);
 /// 匿名机器 ID（计算一次后复用，同时作为 Sentry user.id）。
 static MACHINE_ID: OnceLock<String> = OnceLock::new();
 /// 进行中的运行遥测状态，按 instance_id 索引。
 static RUNS: Mutex<BTreeMap<String, RunState>> = Mutex::new(BTreeMap::new());
-/// 每次有运行或任务开始时递增。失败截图补采只允许在创建快照的 epoch
-/// 内发布结果，因此后续任务无法污染前一个任务的证据。
-static EVIDENCE_EPOCH: AtomicU64 = AtomicU64::new(0);
-/// 退出或用户关闭遥测后不再接受新的附件 worker。
-static FAILURE_WORKERS_CLOSING: AtomicBool = AtomicBool::new(false);
 /// 串行化失败事件提交与 Sentry guard 的释放，避免退出竞态丢事件。
 static FAILURE_EVENT_SEND_LOCK: Mutex<()> = Mutex::new(());
-/// 待完成的附件 worker；退出时从这里生成无附件兜底事件。
-static PENDING_FAILURE_WORKERS: OnceLock<PendingFailureWorkers> = OnceLock::new();
-
 /// 前端传入的初始化配置（camelCase 对应 invoke 参数）。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,12 +72,6 @@ pub struct TelemetryInitConfig {
     /// 节点 Span 按运行采样 0~1；任务级 Span 不受影响，用于统计成功率。
     #[serde(default = "default_sample_rate")]
     pub node_trace_sample_rate: f32,
-    /// 失败截图附件独立采样率 0~1；Error Event 与结构化日志不受此值影响。
-    #[serde(default = "default_sample_rate")]
-    pub failure_attachments_sample_rate: f32,
-    /// 可选：失败诊断截图包独立上传端点（HTTPS，以 /upload 结尾）。
-    #[serde(default)]
-    pub failure_upload_endpoint: String,
     /// 资源项目名（interface.name）。
     pub app_name: String,
     /// 资源项目版本（interface.version）。
@@ -131,7 +113,7 @@ struct RunState {
     has_failed: bool,
     /// 本次运行是否上报节点 Span。
     trace_nodes: bool,
-    /// 本次运行创建时的项目与截图附件配置，避免运行中切换项目导致事件错配。
+    /// 本次运行创建时的项目配置，避免运行中切换项目导致事件错配。
     event_config: FailureEventConfig,
 }
 
@@ -141,8 +123,6 @@ struct FailureEventConfig {
     app_version: String,
     mxu_version: String,
     node_trace_sample_rate: f32,
-    failure_attachments_sample_rate: f32,
-    failure_upload_endpoint: String,
 }
 
 impl From<&TelemetryInitConfig> for FailureEventConfig {
@@ -152,8 +132,6 @@ impl From<&TelemetryInitConfig> for FailureEventConfig {
             app_version: config.app_version.clone(),
             mxu_version: config.mxu_version.clone(),
             node_trace_sample_rate: config.node_trace_sample_rate.clamp(0.0, 1.0),
-            failure_attachments_sample_rate: config.failure_attachments_sample_rate.clamp(0.0, 1.0),
-            failure_upload_endpoint: config.failure_upload_endpoint.trim().to_string(),
         }
     }
 }
@@ -161,10 +139,7 @@ impl From<&TelemetryInitConfig> for FailureEventConfig {
 struct TaskRuntime {
     started_at: Instant,
     started_wall_time: SystemTime,
-    evidence_start: Option<TaskEvidenceStart>,
     route_telemetry_start: Option<RouteTelemetryStart>,
-    evidence_isolated: bool,
-    evidence_epoch: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,7 +151,6 @@ struct FailureSignal {
     duration_ms: Option<u64>,
 }
 
-#[derive(Clone)]
 struct TaskFailureReport {
     run_id: String,
     maa_task_id: i64,
@@ -189,82 +163,6 @@ struct TaskFailureReport {
     trace_context: Option<sentry::protocol::TraceContext>,
     tags: BTreeMap<String, String>,
     event_config: FailureEventConfig,
-    evidence_start: Option<TaskEvidenceStart>,
-    evidence_isolated: bool,
-    evidence_epoch: u64,
-}
-
-struct PendingFailureWorkers {
-    next_id: AtomicU64,
-    reports: Mutex<BTreeMap<u64, TaskFailureReport>>,
-    idle: Condvar,
-}
-
-impl PendingFailureWorkers {
-    fn new() -> Self {
-        Self {
-            next_id: AtomicU64::new(1),
-            reports: Mutex::new(BTreeMap::new()),
-            idle: Condvar::new(),
-        }
-    }
-
-    fn register(&self, report: TaskFailureReport) -> Option<u64> {
-        let mut reports = self
-            .reports
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if FAILURE_WORKERS_CLOSING.load(Ordering::SeqCst) {
-            return None;
-        }
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        reports.insert(id, report);
-        Some(id)
-    }
-
-    fn take(&self, id: u64) -> Option<TaskFailureReport> {
-        let report = self
-            .reports
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .remove(&id);
-        if report.is_some() {
-            self.idle.notify_all();
-        }
-        report
-    }
-
-    fn wait_until_idle(&self, timeout: Duration) -> bool {
-        let reports = self
-            .reports
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if reports.is_empty() {
-            return true;
-        }
-        let (reports, _) = self
-            .idle
-            .wait_timeout_while(reports, timeout, |reports| !reports.is_empty())
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        reports.is_empty()
-    }
-
-    fn drain(&self) -> Vec<TaskFailureReport> {
-        let reports = std::mem::take(
-            &mut *self
-                .reports
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
-        );
-        if !reports.is_empty() {
-            self.idle.notify_all();
-        }
-        reports.into_values().collect()
-    }
-
-    fn cancel_all(&self) {
-        self.drain();
-    }
 }
 
 /// 单个任务最多上报的节点数（失败节点与 `trace` 显式开启的节点共用这份预算）。
@@ -272,13 +170,6 @@ impl PendingFailureWorkers {
 /// SDK 对单个 Transaction 有 1000 个 Span 的硬上限且超出后静默丢弃，
 /// 这里与该上限对齐，避免本侧更早截断。
 const MAX_TRACED_NODES_PER_TASK: u32 = 1000;
-/// 退出时给已经开始压缩的附件一个短暂完成窗口；超时则发送无附件兜底事件。
-const FAILURE_WORKER_DRAIN_TIMEOUT: Duration = Duration::from_millis(750);
-/// MaaFramework may finish writing an on_error screenshot shortly after the terminal
-/// callback. Poll only inside the task's evidence epoch and stop promptly on shutdown.
-const IMAGE_SETTLE_TIMEOUT: Duration = Duration::from_secs(1);
-const IMAGE_SETTLE_INTERVAL: Duration = Duration::from_millis(100);
-
 /// 单个 SavedTask 的遥测元数据，由前端在提交任务时给出。
 #[derive(Debug, Clone, Default)]
 pub struct TaskMeta {
@@ -297,15 +188,8 @@ const fn default_true() -> bool {
 }
 
 fn sync_feature_flags(enabled: bool, route_enabled: bool) {
-    let prev = DIAGNOSTICS_ENABLED.swap(enabled, Ordering::SeqCst);
-    if prev != enabled {
-        DIAGNOSTICS_CONSENT_EPOCH.fetch_add(1, Ordering::SeqCst);
-    }
+    DIAGNOSTICS_ENABLED.store(enabled, Ordering::SeqCst);
     ROUTE_TELEMETRY_ENABLED.store(route_enabled, Ordering::SeqCst);
-}
-
-fn pending_failure_workers() -> &'static PendingFailureWorkers {
-    PENDING_FAILURE_WORKERS.get_or_init(PendingFailureWorkers::new)
 }
 
 /// 遥测是否处于激活状态（已初始化且客户端存在）。
@@ -434,16 +318,6 @@ fn build_startup_config(app_config: &AppConfigState) -> Option<TelemetryInitConf
             .get("node_trace_sample_rate")
             .and_then(|v| v.as_f64())
             .unwrap_or(1.0) as f32,
-        failure_attachments_sample_rate: sentry_cfg
-            .get("failure_attachments_sample_rate")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(1.0) as f32,
-        failure_upload_endpoint: sentry_cfg
-            .get("failure_upload_endpoint")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string(),
         app_name,
         app_version,
         mxu_version,
@@ -549,12 +423,9 @@ fn reconcile_telemetry(sequence: u64) {
 }
 
 fn shutdown_telemetry_client() {
-    FAILURE_WORKERS_CLOSING.store(true, Ordering::SeqCst);
     let _send_guard = FAILURE_EVENT_SEND_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // 用户主动关闭后不得再发送排队中的事件或附件。
-    pending_failure_workers().cancel_all();
     close_telemetry_client();
     // 清理进行中的运行状态，避免悬挂事务
     if let Ok(mut runs) = RUNS.lock() {
@@ -574,8 +445,6 @@ pub fn on_app_exit() {
 }
 
 fn finish_telemetry_on_exit() {
-    FAILURE_WORKERS_CLOSING.store(true, Ordering::SeqCst);
-
     // 退出时仍在跑的整批运行按取消收尾，避免整条 Transaction 丢失
     let pending: Vec<String> = RUNS
         .lock()
@@ -585,38 +454,10 @@ fn finish_telemetry_on_exit() {
         finish_run(&instance_id, Some(SpanStatus::Cancelled));
     }
 
-    let workers = pending_failure_workers();
-    let workers_completed = workers.wait_until_idle(FAILURE_WORKER_DRAIN_TIMEOUT);
     let _send_guard = FAILURE_EVENT_SEND_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Worker 超时后保留 Error Event。发送锁保证后台线程
-    // 无法在这里与 guard 释放交错，也不会产生重复事件。
-    let fallback_reports = if is_diagnostics_active() {
-        workers.drain()
-    } else {
-        workers.cancel_all();
-        Vec::new()
-    };
-    let fallback_count = fallback_reports.len();
-    for report in fallback_reports {
-        capture_failure_event(
-            report,
-            FailureAttachmentOutcome::Omitted {
-                status: "shutdown_fallback",
-                detail: "evidence worker did not finish before telemetry shutdown".to_string(),
-                selected_raw_bytes: None,
-                bundle_bytes: None,
-            },
-        );
-    }
-
     close_telemetry_client();
-    log::info!(
-        "[telemetry] 已 flush workers_completed={} fallback_events={}",
-        workers_completed,
-        fallback_count
-    );
 }
 
 fn close_telemetry_client() {
@@ -638,9 +479,6 @@ fn do_init(config: &TelemetryInitConfig) {
     } else {
         0.0
     };
-
-    pending_failure_workers().cancel_all();
-    FAILURE_WORKERS_CLOSING.store(false, Ordering::SeqCst);
 
     let options = sentry::ClientOptions::new()
         .dsn(&config.dsn)
@@ -829,9 +667,6 @@ pub fn on_run_start(instance_id: &str, task_names: &[String], controller: Option
         return;
     }
 
-    // A new run may write to the same process-wide debug directory. Active tasks
-    // compare this epoch at their terminal callback and omit ambiguous evidence.
-    EVIDENCE_EPOCH.fetch_add(1, Ordering::SeqCst);
     let run_id = sentry::types::random_uuid().to_string();
     let event_config = TELEMETRY_CONFIG
         .lock()
@@ -932,14 +767,9 @@ pub fn on_task_start(instance_id: &str, maa_task_id: i64) {
         return;
     }
 
-    let capture_evidence = if let Ok(mut runs) = RUNS.lock() {
+    let capture_route = if let Ok(mut runs) = RUNS.lock() {
         let evidence_isolated =
             evidence_isolated_for_ids(instance_id, runs.keys().map(String::as_str));
-        // Starting any task supersedes every older screenshot settle window,
-        // including tasks belonging to another application instance.
-        let evidence_epoch = EVIDENCE_EPOCH
-            .fetch_add(1, Ordering::SeqCst)
-            .wrapping_add(1);
         if let Some(run) = runs.get_mut(instance_id) {
             let meta = run.metas.get(&maa_task_id).cloned().unwrap_or_default();
             let span: sentry::TransactionOrSpan =
@@ -956,14 +786,10 @@ pub fn on_task_start(instance_id: &str, maa_task_id: i64) {
                 TaskRuntime {
                     started_at: Instant::now(),
                     started_wall_time: SystemTime::now(),
-                    evidence_start: None,
                     route_telemetry_start: None,
-                    evidence_isolated,
-                    evidence_epoch,
                 },
             );
             run.active_task = Some(maa_task_id);
-            // 日志采集独立于截图附件采样；仅多实例并行时因证据无法可靠归属而跳过。
             evidence_isolated
         } else {
             false
@@ -975,19 +801,15 @@ pub fn on_task_start(instance_id: &str, maa_task_id: i64) {
     // Filesystem discovery can be slower than a state update, so do it without the
     // telemetry-state lock. The log prelude covers lines written
     // between the callback and this snapshot.
-    if capture_evidence {
+    if capture_route && is_route_telemetry_active() {
         let logs_dir = get_logs_dir();
-        let evidence_start =
-            is_diagnostics_active().then(|| task_diagnostics::capture_task_start(&logs_dir));
-        let route_telemetry_start = is_route_telemetry_active()
-            .then(|| task_diagnostics::capture_route_telemetry_start(&logs_dir));
+        let route_telemetry_start = task_diagnostics::capture_route_telemetry_start(&logs_dir);
         if let Ok(mut runs) = RUNS.lock() {
             if let Some(runtime) = runs
                 .get_mut(instance_id)
                 .and_then(|run| run.task_runtime.get_mut(&maa_task_id))
             {
-                runtime.evidence_start = evidence_start;
-                runtime.route_telemetry_start = route_telemetry_start;
+                runtime.route_telemetry_start = Some(route_telemetry_start);
             }
         }
     }
@@ -1244,35 +1066,18 @@ pub fn on_task_finished(instance_id: &str, maa_task_id: i64, success: bool) {
                 }
             }
 
-            let (
-                duration_ms,
-                started_wall_time,
-                evidence_start,
-                route_telemetry_start,
-                evidence_isolated,
-                evidence_epoch,
-            ) = runtime
+            let (duration_ms, started_wall_time, route_telemetry_start) = runtime
                 .map(|runtime| {
                     (
                         Some(runtime.started_at.elapsed().as_millis() as u64),
                         Some(runtime.started_wall_time),
-                        runtime.evidence_start,
                         runtime.route_telemetry_start,
-                        runtime.evidence_isolated,
-                        runtime.evidence_epoch,
                     )
                 })
-                .unwrap_or((
-                    None,
-                    None,
-                    None,
-                    None,
-                    true,
-                    EVIDENCE_EPOCH.load(Ordering::SeqCst),
-                ));
+                .unwrap_or((None, None, None));
 
             let route_ctx = route_telemetry_start
-                .filter(|_| evidence_isolated && is_route_telemetry_active())
+                .filter(|_| is_route_telemetry_active())
                 .map(|start| {
                     (
                         start,
@@ -1298,9 +1103,6 @@ pub fn on_task_finished(instance_id: &str, maa_task_id: i64, success: bool) {
                     trace_context,
                     tags: run.tags.clone(),
                     event_config: run.event_config.clone(),
-                    evidence_start,
-                    evidence_isolated,
-                    evidence_epoch,
                 })
             };
             (failure_report, route_ctx)
@@ -1330,233 +1132,16 @@ pub fn on_task_finished(instance_id: &str, maa_task_id: i64, success: bool) {
     }
 }
 
-enum FailureAttachmentOutcome {
-    NotSelected,
-    Attached(ImageBundle),
-    Uploaded(super::diagnostic_upload::UploadedBundle),
-    Omitted {
-        status: &'static str,
-        detail: String,
-        selected_raw_bytes: Option<u64>,
-        bundle_bytes: Option<usize>,
-    },
-}
-
-fn submit_failure_report(mut report: TaskFailureReport) {
-    if !report.evidence_isolated {
-        report.evidence_start = None;
-        send_failure_event(
-            report,
-            FailureAttachmentOutcome::Omitted {
-                status: "concurrent_instance",
-                detail: "another instance run overlapped this task evidence window".to_string(),
-                selected_raw_bytes: None,
-                bundle_bytes: None,
-            },
-        );
-        return;
-    }
-
-    let Some(evidence_start) = report.evidence_start.take() else {
-        send_failure_event(report, FailureAttachmentOutcome::NotSelected);
-        return;
-    };
-    // Freeze any already-visible screenshots immediately. An empty terminal
-    // selection remains eligible for the bounded late-screenshot settle window.
-    let selection = task_diagnostics::capture_task_end(evidence_start);
-    if EVIDENCE_EPOCH.load(Ordering::SeqCst) != report.evidence_epoch {
-        send_failure_event(
-            report,
-            FailureAttachmentOutcome::Omitted {
-                status: "concurrent_instance",
-                detail: "another instance run started before the evidence boundary was frozen"
-                    .to_string(),
-                selected_raw_bytes: None,
-                bundle_bytes: None,
-            },
-        );
-        return;
-    }
-
-    let workers = pending_failure_workers();
-    let include_images = should_sample_attachment(
-        &report.run_id,
-        report.maa_task_id,
-        report.event_config.failure_attachments_sample_rate,
-    );
-    let Some(worker_id) = workers.register(report.clone()) else {
-        send_failure_event(
-            report,
-            FailureAttachmentOutcome::Omitted {
-                status: "shutdown_in_progress",
-                detail: "telemetry shutdown started before evidence processing".to_string(),
-                selected_raw_bytes: None,
-                bundle_bytes: None,
-            },
-        );
-        return;
-    };
-
-    // Preserve the configured client and top scope when crossing the thread boundary.
-    // File handles are already frozen; screenshot compression runs in the background.
-    // The pending registry owns an event-only fallback for exit.
-    let hub = Arc::new(sentry::Hub::new_from_top(sentry::Hub::current()));
-    let consent_epoch = DIAGNOSTICS_CONSENT_EPOCH.load(Ordering::SeqCst);
-    if let Err(error) = std::thread::Builder::new()
-        .name("mxu-failure-evidence".to_string())
-        .spawn(move || {
-            sentry::Hub::run(hub, || {
-                let mut selection = selection;
-                settle_task_images(&mut selection, report.evidence_epoch);
-                let outcome = if include_images {
-                    match task_diagnostics::build_image_bundle(
-                        selection,
-                        &report.run_id,
-                        report.maa_task_id,
-                    ) {
-                        Ok(bundle) if !report.event_config.failure_upload_endpoint.is_empty() => {
-                            let selected_raw_bytes = bundle.selected_raw_bytes;
-                            let bundle_bytes = bundle.buffer.len();
-                            match super::diagnostic_upload::upload(
-                                &report.event_config.failure_upload_endpoint,
-                                bundle,
-                                || {
-                                    !FAILURE_WORKERS_CLOSING.load(Ordering::SeqCst)
-                                        && DIAGNOSTICS_ENABLED.load(Ordering::SeqCst)
-                                        && DIAGNOSTICS_CONSENT_EPOCH.load(Ordering::SeqCst)
-                                            == consent_epoch
-                                },
-                            ) {
-                                Ok(uploaded) => FailureAttachmentOutcome::Uploaded(uploaded),
-                                Err(detail) => FailureAttachmentOutcome::Omitted {
-                                    status: "external_upload_failed",
-                                    detail,
-                                    selected_raw_bytes: Some(selected_raw_bytes),
-                                    bundle_bytes: Some(bundle_bytes),
-                                },
-                            }
-                        }
-                        Ok(bundle) => FailureAttachmentOutcome::Attached(bundle),
-                        Err(error) => attachment_error_outcome(error),
-                    }
-                } else {
-                    FailureAttachmentOutcome::NotSelected
-                };
-                complete_failure_worker(worker_id, report, outcome);
-            });
-        })
-    {
-        log::warn!("[telemetry] failed to start evidence worker: {error}");
-        if let Some(report) = workers.take(worker_id) {
-            send_failure_event(
-                report,
-                FailureAttachmentOutcome::Omitted {
-                    status: "worker_unavailable",
-                    detail: error.to_string(),
-                    selected_raw_bytes: None,
-                    bundle_bytes: None,
-                },
-            );
-        }
-    }
-}
-
-fn settle_task_images(
-    selection: &mut task_diagnostics::TaskEvidenceSelection,
-    expected_epoch: u64,
-) {
-    let deadline = Instant::now() + IMAGE_SETTLE_TIMEOUT;
-    loop {
-        if FAILURE_WORKERS_CLOSING.load(Ordering::SeqCst)
-            || EVIDENCE_EPOCH.load(Ordering::SeqCst) != expected_epoch
-        {
-            return;
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return;
-        }
-        std::thread::sleep(remaining.min(IMAGE_SETTLE_INTERVAL));
-
-        if FAILURE_WORKERS_CLOSING.load(Ordering::SeqCst)
-            || EVIDENCE_EPOCH.load(Ordering::SeqCst) != expected_epoch
-        {
-            return;
-        }
-        let refresh = task_diagnostics::capture_task_image_refresh(selection);
-        // A new task may have started during discovery. Never publish that stale scan.
-        if EVIDENCE_EPOCH.load(Ordering::SeqCst) != expected_epoch {
-            return;
-        }
-        task_diagnostics::apply_task_image_refresh(selection, refresh);
-    }
-}
-
-fn complete_failure_worker(
-    worker_id: u64,
-    report: TaskFailureReport,
-    outcome: FailureAttachmentOutcome,
-) {
-    let _send_guard = FAILURE_EVENT_SEND_LOCK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    // Shutdown or an explicit opt-out may already have consumed/cancelled this
-    // worker's fallback. In that case the detached compressor must remain silent.
-    if pending_failure_workers().take(worker_id).is_some() && is_diagnostics_active() {
-        capture_failure_event(report, outcome);
-    }
-}
-
-fn send_failure_event(
-    report: TaskFailureReport,
-    outcome: FailureAttachmentOutcome,
-) {
+fn submit_failure_report(report: TaskFailureReport) {
     let _send_guard = FAILURE_EVENT_SEND_LOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     if is_diagnostics_active() {
-        capture_failure_event(report, outcome);
+        capture_failure_event(report);
     }
 }
 
-fn attachment_error_outcome(error: ImageBundleError) -> FailureAttachmentOutcome {
-    match error {
-        ImageBundleError::NoEvidence => FailureAttachmentOutcome::Omitted {
-            status: "no_evidence",
-            detail: ImageBundleError::NoEvidence.to_string(),
-            selected_raw_bytes: None,
-            bundle_bytes: None,
-        },
-        ImageBundleError::TooLarge {
-            selected_raw_bytes,
-            bundle_bytes,
-        } => FailureAttachmentOutcome::Omitted {
-            status: if bundle_bytes.is_some() {
-                "bundle_too_large"
-            } else {
-                "raw_too_large"
-            },
-            detail: ImageBundleError::TooLarge {
-                selected_raw_bytes,
-                bundle_bytes,
-            }
-            .to_string(),
-            selected_raw_bytes: Some(selected_raw_bytes),
-            bundle_bytes,
-        },
-        error => FailureAttachmentOutcome::Omitted {
-            status: "build_failed",
-            detail: error.to_string(),
-            selected_raw_bytes: None,
-            bundle_bytes: None,
-        },
-    }
-}
-
-fn capture_failure_event(
-    report: TaskFailureReport,
-    outcome: FailureAttachmentOutcome,
-) {
+fn capture_failure_event(report: TaskFailureReport) {
     let task_name = if report.task.name.is_empty() {
         "unknown-task".to_string()
     } else {
@@ -1643,115 +1228,8 @@ fn capture_failure_event(
         );
     }
 
-    let attachment = match outcome {
-        FailureAttachmentOutcome::NotSelected => {
-            event
-                .extra
-                .insert("attachment.status".to_string(), "not_selected".into());
-            None
-        }
-        FailureAttachmentOutcome::Attached(bundle) => {
-            event
-                .extra
-                .insert("attachment.status".to_string(), "attached".into());
-            event.extra.insert(
-                "attachment.image_count".to_string(),
-                (bundle.image_count as u64).into(),
-            );
-            event.extra.insert(
-                "attachment.selected_raw_bytes".to_string(),
-                bundle.selected_raw_bytes.into(),
-            );
-            event.extra.insert(
-                "attachment.bundle_bytes".to_string(),
-                (bundle.buffer.len() as u64).into(),
-            );
-            event.extra.insert(
-                "attachment.selection".to_string(),
-                "new_on_error_screenshots".into(),
-            );
-            if !bundle.warnings.is_empty() {
-                event.extra.insert(
-                    "attachment.warnings".to_string(),
-                    bundle.warnings.join(",").into(),
-                );
-            }
-            Some(sentry::protocol::Attachment {
-                buffer: bundle.buffer,
-                filename: bundle.filename,
-                content_type: Some("application/zip".to_string()),
-                ..Default::default()
-            })
-        }
-        FailureAttachmentOutcome::Uploaded(uploaded) => {
-            event
-                .extra
-                .insert("attachment.status".into(), "external".into());
-            event
-                .extra
-                .insert("attachment.url".into(), uploaded.url.into());
-            event
-                .extra
-                .insert("attachment.expires_at".into(), uploaded.expires_at.into());
-            event
-                .extra
-                .insert("attachment.sha256".into(), uploaded.sha256.into());
-            event
-                .extra
-                .insert("attachment.bundle_bytes".into(), uploaded.bytes.into());
-            event.extra.insert(
-                "attachment.image_count".into(),
-                (uploaded.bundle.image_count as u64).into(),
-            );
-            event.extra.insert(
-                "attachment.selected_raw_bytes".into(),
-                uploaded.bundle.selected_raw_bytes.into(),
-            );
-            event.extra.insert(
-                "attachment.selection".into(),
-                "new_on_error_screenshots".into(),
-            );
-            if !uploaded.bundle.warnings.is_empty() {
-                event.extra.insert(
-                    "attachment.warnings".into(),
-                    uploaded.bundle.warnings.join(",").into(),
-                );
-            }
-            None
-        }
-        FailureAttachmentOutcome::Omitted {
-            status,
-            detail,
-            selected_raw_bytes,
-            bundle_bytes,
-        } => {
-            event
-                .extra
-                .insert("attachment.status".to_string(), status.into());
-            log::debug!("[telemetry] screenshot attachment omitted: {detail}");
-            if let Some(size) = selected_raw_bytes {
-                event
-                    .extra
-                    .insert("attachment.selected_raw_bytes".to_string(), size.into());
-            }
-            if let Some(size) = bundle_bytes {
-                event
-                    .extra
-                    .insert("attachment.bundle_bytes".to_string(), (size as u64).into());
-            }
-            None
-        }
-    };
-
     let expected_event_id = event.event_id;
-    let captured_event_id = if let Some(attachment) = attachment {
-        sentry::with_scope(
-            |scope| scope.add_attachment(attachment),
-            || sentry::capture_event(event),
-        )
-    } else {
-        sentry::capture_event(event)
-    };
+    let captured_event_id = sentry::capture_event(event);
     let event_id = if captured_event_id.is_nil() {
         expected_event_id
     } else {
@@ -2075,25 +1553,6 @@ fn bounded_log_attribute(value: &str) -> String {
         })
         .take(MAX_DIAGNOSTIC_LOG_ATTRIBUTE_CHARACTERS)
         .collect()
-}
-
-fn should_sample_attachment(run_id: &str, maa_task_id: i64, sample_rate: f32) -> bool {
-    let sample_rate = sample_rate.clamp(0.0, 1.0);
-    if sample_rate <= 0.0 {
-        return false;
-    }
-    if sample_rate >= 1.0 {
-        return true;
-    }
-
-    let mut hasher = Sha256::new();
-    hasher.update(b"mxu-failure-attachment-v1:");
-    hasher.update(run_id.as_bytes());
-    hasher.update(maa_task_id.to_le_bytes());
-    let digest = hasher.finalize();
-    let bucket = u64::from_le_bytes(digest[..8].try_into().expect("SHA-256 has 8 bytes"));
-    let normalized = bucket as f64 / u64::MAX as f64;
-    normalized < sample_rate as f64
 }
 
 fn tag_value(value: &str) -> String {

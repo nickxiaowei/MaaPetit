@@ -574,15 +574,15 @@ export const maaService = {
       // 是否还在执行以 MaaTaskerRunning 的实时结果为准。
       if (Object.values(state.instances).some(item => item.isRunning))
         throw new Error('请先停止正在运行的任务组，再启动日常或辅助功能。');
-    const coastalSamplesEnabled =
+    const structuredTelemetryEnabled =
       !isTelemetryBlockedByBuild(projectInterface) && helpImproveCoastalSamples;
     piEnvs = {
       ...piEnvs,
       PI_MAAPETIT_DEV_MODE: devMode ? '1' : '0',
       PI_MAAPETIT_ROUTE_TELEMETRY: helpImproveRouteTelemetry ? '1' : '0',
-      PI_MAAPETIT_COASTAL_SAMPLES: coastalSamplesEnabled ? '1' : '0',
-      PI_MAAPETIT_COASTAL_UPLOAD_URL:
-        projectInterface?.telemetry?.sentry?.coastal_sample_endpoint ?? '',
+      PI_MAAPETIT_COASTAL_SAMPLES: structuredTelemetryEnabled ? '1' : '0',
+      PI_MAAPETIT_TELEMETRY_URL:
+        projectInterface?.telemetry?.sentry?.structured_telemetry_endpoint ?? '',
       PI_MAAPETIT_APP_VERSION: projectInterface?.version ?? '',
       PI_MAAPETIT_BLESSING_STATS: helpImproveBlessingStats ? '1' : '0',
       PI_MAAPETIT_RUN_PLAN: JSON.stringify({

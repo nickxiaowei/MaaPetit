@@ -285,7 +285,7 @@ pub fn run() {
             commands::system::restart_app,
             commands::system::restart_as_admin,
             commands::system::maa_set_save_draw,
-            commands::system::run_and_wait,
+            commands::system::install_vcredist,
             commands::system::set_pre_action_stop,
             commands::system::run_action,
             commands::system::run_pretask,

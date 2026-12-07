@@ -23,7 +23,6 @@ pub mod app_config;
 pub mod credential;
 pub(crate) mod credential_store;
 mod diagnostic_images;
-mod diagnostic_upload;
 pub mod download;
 pub mod file_ops;
 pub mod fishing_stats;

@@ -328,7 +328,6 @@ class TestFishingFallbackEatAndWalkingReset(unittest.TestCase):
             patch.object(cf_mod, "CoastalVision", return_value=SimpleNamespace(reticle_ready=True)),
             patch.object(cf_mod, "FoodVision", return_value=fv_food),
             patch.object(cf_mod, "DialogueDetector", return_value=SimpleNamespace(detect=lambda _f: None)),
-            patch.object(cf_mod, "CoastalSampleCollector", return_value=SimpleNamespace(submit=lambda *a, **kw: None, maybe_capture_lighting_shift=lambda _f: None)),
             patch.object(cf_mod, "FishingSessionTracker", return_value=SimpleNamespace(finish=lambda *a, **kw: None, fish_rarity={})),
             patch.object(cf_mod, "ensure_fishing_rod_equipped", return_value=True),
             patch.object(action, "_pitch_to_top_down"),

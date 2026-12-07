@@ -455,16 +455,16 @@ export default {
     confirmBeforeDeleteHint: '删除任务、清空列表等危险操作会先弹出确认对话框',
     helpImproveSoftware: '帮助改进软件',
     helpImproveSoftwareHint:
-      '向 Sentry 发送崩溃、任务统计及失败任务的相关日志与错误截图，帮助排查问题。日志和截图可能包含游戏账号信息，可随时关闭。',
+      '发送崩溃报告与结构化任务统计，帮助排查问题。',
     helpImproveDiagnostics: '错误与运行诊断',
     helpImproveDiagnosticsHint:
-      '向 Sentry 发送崩溃和任务统计，并上传失败任务的错误截图。截图会遮盖右下角 UID，仍可能含有其他游戏账号信息。',
+      '向 Sentry 发送崩溃报告与结构化任务统计，帮助排查问题。',
     helpImproveRouteTelemetry: '路线与坐标调优',
     helpImproveRouteTelemetryHint:
       '上报跑图路线各航点的到达偏移、脱困与采集交互统计，用于分析易卡点位并持续微调坐标。',
-    helpImproveCoastalSamples: '海岸与天气视觉采样',
+    helpImproveCoastalSamples: '运行环境与任务统计',
     helpImproveCoastalSamplesHint:
-      '发送运行环境与任务统计，并在钓鱼期间上传已遮盖右下角 UID 的游戏截图（每台设备每日最多 5 张），帮助改进画面识别。',
+      '发送运行环境信息与任务汇总统计，帮助分析功能表现。',
     helpImproveBlessingStats: '祝福闪光统计',
     helpImproveBlessingStatsHint:
       '匿名上报满级颜色次数和刷噗灵产出，帮助确认彩色概率与优化推荐策略，不含 UID 或设备信息。',

@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
@@ -223,3 +223,10 @@ jobs:
         run: cargo check --manifest-path client/src-tauri/Cargo.toml --locked
       - name: Run Rust library unit tests (locked)
         run: cargo test --manifest-path client/src-tauri/Cargo.toml --lib --locked
+      - name: Verify the official VC++ installer signature
+        shell: pwsh
+        working-directory: client/src-tauri
+        run: |
+          $env:MAAPETIT_TEST_VCREDIST = Join-Path $env:RUNNER_TEMP 'vc_redist.x64.exe'
+          Invoke-WebRequest -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile $env:MAAPETIT_TEST_VCREDIST
+          cargo test --locked --lib vcredist_accepts_official_installer -- --ignored

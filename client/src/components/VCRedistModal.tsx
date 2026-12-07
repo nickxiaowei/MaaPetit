@@ -89,7 +89,7 @@ export function VCRedistModal({ show, onClose }: VCRedistModalProps) {
       setStatus('installing');
       log.info(`运行安装程序: ${installerPath}`);
 
-      const exitCode = await invoke<number>('run_and_wait', { filePath: installerPath });
+      const exitCode = await invoke<number>('install_vcredist', { filePath: installerPath });
       log.info(`安装程序退出，退出码: ${exitCode}`);
 
       // 3. 重试加载 DLL

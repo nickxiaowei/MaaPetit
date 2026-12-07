@@ -172,7 +172,7 @@ export interface AppState {
   helpImproveSoftware: boolean;
   /** 是否开启路线与坐标调优数据上报，默认关闭。 */
   helpImproveRouteTelemetry: boolean;
-  /** 是否开启海岸与天气视觉采样上报，默认关闭。 */
+  /** 是否开启结构化运行环境与任务统计上报，默认关闭。 */
   helpImproveCoastalSamples: boolean;
   /** 是否开启祝福闪光统计上报，默认关闭。 */
   helpImproveBlessingStats: boolean;

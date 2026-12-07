@@ -2,10 +2,14 @@
 
 Solutions for the most common startup, window capture, simulated input, HDR, fishing, and update issues on Windows.
 
+## Startup Shows “WebView2 Unavailable”
+
+Install the Microsoft WebView2 Evergreen Runtime, then restart MaaPetit. On a managed computer, ask your administrator to check the WebView2 policy. [Microsoft download](https://aka.ms/webview2installer)
+
 ## "Framework load failed" or Missing/Outdated Runtime Warning
 
-- **Install or update the Visual C++ Runtime**: MaaFramework requires a current Microsoft Visual C++ v14 x64 runtime. MaaPetit detects missing or outdated runtimes automatically and opens a guided installer prompt. If loading still fails, install the official [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) manually and restart Windows.
-- **Verify you extracted the full package**: Errors mentioning missing runtime files, files in use, or `changes.json` usually mean an incremental `.patch.zip` was extracted standalone, or an antivirus tool quarantined part of the folder. Download the full `MaaPetit-v*-win-x86_64.zip` package, extract all files into a dedicated non-system folder (such as `D:\Apps\MaaPetit\`, never a bare drive root or `Program Files`), and add that folder to your antivirus exclusions.
+- **Install or update the Visual C++ Runtime**: MaaFramework requires a current Microsoft Visual C++ v14 x64 runtime. MaaPetit detects missing or outdated runtimes automatically and opens a guided installer prompt that verifies the Microsoft signature before running the installer. If loading still fails, install the official [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vc14/vc_redist.x64.exe) manually and restart Windows.
+- **Verify you extracted the full package**: Errors mentioning missing runtime files, files in use, or `changes.json` usually mean an incremental `.patch.zip` was extracted standalone, or an antivirus tool quarantined part of the folder. Download the full `MaaPetit-v*-win-x86_64.zip` package, extract all files into a dedicated non-system folder (such as `D:\Apps\MaaPetit\`, never a bare drive root or `Program Files`). Verify the archive against its published SHA-256 checksum before extracting.
 - **Immediate crash when starting tasks**: Open **Settings -> Debug** and test **Communication Compat Mode** if a local security hook interferes with default IPC.
 
 ## Tasks Stay on "Starting" Forever After Clicking Start

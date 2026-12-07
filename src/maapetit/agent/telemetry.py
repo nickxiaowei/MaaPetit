@@ -56,16 +56,8 @@ _ENV_SENT_VERSION: str | None = None
 
 
 def resolve_telemetry_url() -> str:
-    explicit = os.environ.get("PI_MAAPETIT_TELEMETRY_URL", "").strip()
-    if explicit.startswith("https://"):
-        return explicit
-    coastal_url = os.environ.get("PI_MAAPETIT_COASTAL_UPLOAD_URL", "").strip()
-    if coastal_url.startswith("https://"):
-        if coastal_url.endswith("/coastal-samples/upload"):
-            return coastal_url[: -len("/coastal-samples/upload")] + "/telemetry/events"
-        if "/coastal-samples" in coastal_url:
-            return coastal_url.split("/coastal-samples", 1)[0] + "/telemetry/events"
-    return ""
+    endpoint = os.environ.get("PI_MAAPETIT_TELEMETRY_URL", "").strip()
+    return endpoint if endpoint.startswith("https://") else ""
 
 
 def telemetry_enabled() -> bool:

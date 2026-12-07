@@ -455,16 +455,16 @@ export default {
     confirmBeforeDeleteHint: '刪除任務、清空列表等危險操作會先彈出確認對話框',
     helpImproveSoftware: '協助改進軟體',
     helpImproveSoftwareHint:
-      '向 Sentry 傳送崩潰、任務統計及失敗任務的相關日誌與錯誤截圖，協助排查問題。日誌和截圖可能包含遊戲帳號資訊，可隨時關閉。',
+      '傳送當機報告與結構化任務統計，協助排查問題。',
     helpImproveDiagnostics: '錯誤與執行診斷',
     helpImproveDiagnosticsHint:
-      '向 Sentry 傳送當機與任務統計，並上傳失敗任務的錯誤截圖。截圖會遮蓋右下角 UID，仍可能含有其他遊戲帳號資訊。',
+      '向 Sentry 傳送當機報告與結構化任務統計，協助排查問題。',
     helpImproveRouteTelemetry: '路線與座標調優',
     helpImproveRouteTelemetryHint:
       '回報跑圖路線各航點的到達偏移、脫困與採集互動統計，用於分析易卡點位並持續微調座標。',
-    helpImproveCoastalSamples: '海岸與天氣視覺採樣',
+    helpImproveCoastalSamples: '執行環境與任務統計',
     helpImproveCoastalSamplesHint:
-      '傳送執行環境與任務統計，並在釣魚期間上傳已遮蓋右下角 UID 的遊戲截圖（每台裝置每日最多 5 張），協助改善畫面辨識。',
+      '傳送執行環境資訊與任務彙總統計，協助分析功能表現。',
     helpImproveBlessingStats: '祝福閃光統計',
     helpImproveBlessingStatsHint:
       '匿名回報滿級顏色次數和刷噗靈產出，協助確認彩色機率與最佳化推薦策略，不含 UID 或裝置資訊。',

@@ -105,7 +105,7 @@ class TestHdrControllerInfoCompat(unittest.TestCase):
             log=logs_bad.append,
         )
         with (
-            mock.patch("os.name", "nt"),
+            mock.patch.object(cg_mod, "os", SimpleNamespace(name="nt")),
             mock.patch.object(cg_mod, "Runtime", return_value=rt_bad),
         ):
             self.assertTrue(action.run(SimpleNamespace(), argv))
@@ -121,7 +121,7 @@ class TestHdrControllerInfoCompat(unittest.TestCase):
             log=logs_ok.append,
         )
         with (
-            mock.patch("os.name", "nt"),
+            mock.patch.object(cg_mod, "os", SimpleNamespace(name="nt")),
             mock.patch.object(cg_mod, "Runtime", return_value=rt_ok),
             mock.patch.object(
                 ctypes,
@@ -332,87 +332,6 @@ class TestHdrTelemetryMetadata(unittest.TestCase):
             env_none = cs_mod.collect_environment_metadata()
             self.assertEqual(env_none, {"gfx": {"preset": 2}, "hdr": True})
             self.assertEqual(os_hdr.call_count, 2)
-
-    def test_sample_collector_propagates_and_refreshes_hdr_metadata(self) -> None:
-        from pathlib import Path
-        import tempfile
-        import numpy as np
-        from maapetit.agent import coastal_samples as cs_mod
-
-        ctrl = SimpleNamespace(
-            info={"type": "custom", "hwnd": 1, "hdr_monitor_active": False, "hdr_tonemap": False}
-        )
-        captured_envs: list[dict] = []
-
-        class _ImmediateThread:
-            def __init__(self, target, args, **_kw):
-                self._target = target
-                self._args = args
-
-            def start(self):
-                captured_envs.append(dict(self._args[7]))
-
-        frame = np.zeros((180, 320, 3), dtype=np.uint8)
-        with (
-            tempfile.TemporaryDirectory() as td,
-            mock.patch.dict(
-                "os.environ",
-                {
-                    "PI_MAAPETIT_COASTAL_SAMPLES": "1",
-                    "PI_MAAPETIT_DEV_MODE": "0",
-                    "PI_MAAPETIT_COASTAL_UPLOAD_URL": "https://example.invalid/upload",
-                    "PI_MAAPETIT_APP_VERSION": "0.1.0",
-                },
-                clear=False,
-            ),
-            mock.patch.object(cs_mod, "_read_game_graphics_settings", return_value=None),
-            mock.patch.object(cs_mod, "_is_windows_hdr_enabled", return_value=True) as os_hdr,
-            mock.patch.object(cs_mod.threading, "Thread", _ImmediateThread),
-        ):
-            collector = cs_mod.CoastalSampleCollector(
-                mode="coastal", quota_path=Path(td) / "q.json", controller=ctrl
-            )
-            self.assertTrue(collector.submit(frame, "startup_ocean"))
-            # Simulate dragging window onto HDR monitor with tonemap active.
-            ctrl.info = {"type": "custom", "hwnd": 1, "hdr_monitor_active": True, "hdr_tonemap": True}
-            self.assertTrue(collector.submit(frame, "gold_fish"))
-            os_hdr.assert_not_called()
-
-        self.assertEqual(
-            captured_envs,
-            [
-                {"hdr": False, "hdr_tonemap": False},
-                {"hdr": True, "hdr_tonemap": True},
-            ],
-        )
-
-    def test_upload_masked_frame_embeds_hdr_tonemap(self) -> None:
-        import numpy as np
-        from maapetit.agent import coastal_samples as cs_mod
-
-        embedded: list[dict] = []
-        frame = np.full((180, 320, 3), 120, dtype=np.uint8)
-        with (
-            mock.patch.object(cs_mod, "diagnostic_image", return_value=(frame, (0, 0, 10, 10))),
-            mock.patch.object(cs_mod.cv2, "imencode", return_value=(True, np.array([1, 2, 3], dtype=np.uint8))),
-            mock.patch.object(
-                cs_mod,
-                "embed_sample_metadata",
-                side_effect=lambda raw, meta: embedded.append(meta) or b"",
-            ),
-        ):
-            cs_mod._upload_masked_frame(
-                "https://example.invalid/u",
-                frame,
-                "startup_ocean",
-                "day",
-                "0.1.0",
-                "abc123def456",
-                env_cache={"hdr": True, "hdr_tonemap": True},
-            )
-        self.assertEqual(len(embedded), 1)
-        self.assertIs(embedded[0]["env"]["hdr"], True)
-        self.assertIs(embedded[0]["env"]["hdr_tonemap"], True)
 
 
 if __name__ == "__main__":

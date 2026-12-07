@@ -6,27 +6,27 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
 
 ```text
 +-------------------------------------------------------------------------+
-|                    React 19 + Zustand 前端 (client/src/)                |
-|   任务队列 / 常驻辅助 / 钓鱼统计 / 三大离线规划工作台 / 8 套强调色主题   |
+|                    React 19 + Zustand 前端 (client/src/)                  |
+|   任务队列 / 常驻辅助 / 钓鱼统计 / 三大离线规划工作台 / 8 套强调色主题                             |
 +------------------------+------------------------------+-----------------+
                                      | Tauri IPC (桌面端)
                                      v
 +-------------------------------------------------------------------------+
-|                 Tauri 2 Rust 宿主 mxu (client/src-tauri/)               |
-|  +---------------------------+  +------------------+ |
-|  | commands/ (26 个命令模块) |  | hdr/ (7 个模块)  | |
-|  | 实例生命周期 / 本地配置|  | WGC FP16 + D3D11 | |
-|  | Sentry 匿名遥测 / 统计读写 |  | CustomController | |
-|  +-------------+-------------+  +--------+---------+ |
+|                 Tauri 2 Rust 宿主 mxu (client/src-tauri/)                 |
+|  +---------------------------+  +------------------+                    |
+|  | commands/ (26 个命令模块) |  | hdr/ (7 个模块)  |                            |
+|  | 实例生命周期 / 本地配置|  | WGC FP16 + D3D11 |                                 |
+|  | Sentry 匿名遥测 / 统计读写 |  | CustomController |                           |
+|  +-------------+-------------+  +--------+---------+                    |
 |                |                         |                              |
 |                +------------+------------+    +-----------------------+ |
 |                             |                 | mouse_guard.rs        | |
-|                             v                 | WH_MOUSE_LL 共享内存  | |
+|                             v                 | WH_MOUSE_LL 共享内存  |     |
 +-----------------------------+-----------------+-----------+-----------+
                               | FFI (maa-framework 1.22.0)  ^
                               v                             | 命名共享内存 (MPMG)
 +-----------------------------------------------------------+-------------+
-|                        MaaFramework 5.14.2 核心                         |
+|                        MaaFramework 5.14.2 核心                           |
 |   Win32Controller (FramePool / Seize) | PP-OCRv6 small | AgentClient    |
 +---------------------------------------+-------------------+-------------+
                                         | Agent IPC (socket_id)
@@ -51,9 +51,9 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
 
 桌面二进制包名为 `mxu`（构建后在发布包中重命名为 `MaaPetit.exe`）。除 `lib.rs` 与 `main.rs` 外，主要模块包括：
 
-- `commands/`（26 个子模块）：封装 MaaFramework 实例管理（`maa_core.rs`、`maa_agent.rs`）、钓鱼统计（`fishing_stats.rs`）、失败现场打包上传（`task_diagnostics.rs`、`diagnostic_upload.rs`）和匿名遥测（`telemetry.rs`）。
+- `commands/`（26 个子模块）：封装 MaaFramework 实例管理（`maa_core.rs`、`maa_agent.rs`）、钓鱼统计（`fishing_stats.rs`）、本地日志导出（`file_ops.rs`）和结构化遥测（`telemetry.rs`）。
 - `mouse_guard.rs`：在独立线程维护 Windows `WH_MOUSE_LL` 低级鼠标钩子，通过共享内存与 Python Agent 协同保护点击瞬间不被物理手部移动带偏。
-- `webview2/`（`detection.rs`、`dialog.rs`、`install.rs`、`mod.rs`）：启动前探测系统 WebView2 Runtime，缺失时弹窗引导下载。
+- `webview2/` 在启动前探测系统安装的 WebView2 Evergreen 运行时，缺失时提示用户从微软下载安装。
 - **受限环境兼容细节**：`Cargo.toml` 中 `tauri-plugin-http` 显式关闭默认 `cookies` 特性，避免插件初始化时在 `%LOCALAPPDATA%\org.maapetit.desktop\.cookies` 触发权限异常（`os error 5`）导致客户端启动崩溃。
 
 ### HDR WGC FP16 + GPU 色调映射管线（`src/hdr/`）
@@ -120,10 +120,10 @@ Python Agent 运行在独立子进程 `./python/python.exe -u -m maapetit.agent 
 
 ## 遥测与隐私边界
 
-MaaPetit 的诊断与遥测设计遵循最小化与默认脱敏原则，代码层面的硬边界分布在 `interface.json`、`client/src/services/telemetryService.ts`、`client/src-tauri/src/commands/telemetry.rs` 与 `coastal_samples.py` 中：
+MaaPetit 的诊断与遥测设计遵循最小化与默认脱敏原则，代码层面的硬边界分布在 `interface.json`、`client/src/services/telemetryService.ts`、`client/src-tauri/src/commands/telemetry.rs` 与 `src/maapetit/agent/telemetry.py` 中：
 
 1. **开发构建强制熔断**：前端 `isTelemetryBlockedByBuild()` 在 `import.meta.env.DEV` 或非正式发行构建下直接禁用遥测通道，本地开发调试不会向线上端点发送杂音数据。
 2. **剔除系统身份信息**：Rust 端初始化 Sentry 时固定设置 `send_default_pii(false)`，仅使用由本机硬件标识单向哈希生成的匿名 `MACHINE_ID`，不采集操作系统登录名、计算机名、IP 或账号信息。
-3. **四项独立用户开关**：用户在设置中可随时分别开关 `helpImproveSoftware`（崩溃与基础错误上报）、`helpImproveRouteTelemetry`（任务耗时与节点成功率）、`helpImproveCoastalSamples`（海岸巡逻困难帧自动采样）和 `helpImproveBlessingStats`（玩法统计）。
+3. **四项独立用户开关**：用户在设置中可随时分别开关 `helpImproveSoftware`（崩溃与基础错误上报）、`helpImproveRouteTelemetry`（路线调优）、`helpImproveCoastalSamples`（运行环境与任务统计）和 `helpImproveBlessingStats`（玩法统计）。
 4. **自由文本折叠脱敏**：前端 `summarizeInputValue` 在上报任务配置摘要时，会将所有自由文本输入字段（如官方启动器本地路径、自定义兑换码、过滤关键词、Webhook 地址）统一脱敏为 `'filled'` 或 `'empty'` 两个枚举状态，原始字符串绝不出本机。
-5. **游戏截图遮黑 UID**：无论是开发者采图（`InspectUIAction`）、失败现场诊断附件，还是 `coastal_samples.py` 的海岸困难帧上传，都会在编码 JPEG/PNG 前先调用 `diagnostics.diagnostic_image(frame, full_frame=True)` 将画面右下角玩家 UID 区域涂黑遮挡。
+5. **调试截图在本地处理**：`diagnostics.diagnostic_image` 对调试截图的 UID 区域进行遮挡。调试截图保存在本地，用户可随日志手动导出。

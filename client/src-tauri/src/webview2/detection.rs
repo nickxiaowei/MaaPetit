@@ -1,32 +1,11 @@
-//! WebView2 安装状态检测（注册表 + DLL）
-
-use std::path::PathBuf;
+//! WebView2 Evergreen 安装状态与组策略检测
 
 use winsafe::co::{KEY, REG_OPTION, RRF};
-use winsafe::{GetSystemDirectory, GetSystemWow64Directory, RegistryValue, HKEY};
+use winsafe::{RegistryValue, HKEY};
 
-/// 使用 Win32 API 获取系统目录路径
-fn get_system_directory() -> Option<PathBuf> {
-    GetSystemDirectory().map(PathBuf::from).ok()
-}
-
-/// 使用 Win32 API 获取 SysWOW64 目录路径
-fn get_system_wow64_directory() -> Option<PathBuf> {
-    GetSystemWow64Directory().map(PathBuf::from).ok()
-}
-
-/// 检测 WebView2 是否已安装（注册表 + DLL 双重检测）
-///
-/// 根据微软官方文档，检查 pv (REG_SZ) 注册表值：
-/// - HKLM 用于 per-machine 安装（管理员权限安装）
-/// - HKCU 用于 per-user 安装（标准用户权限安装）
-/// - pv 值必须存在且不为空、不为 "0.0.0.0"
-///
-/// 参考: https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#detect-if-a-suitable-webview2-runtime-is-already-installed
+/// WebView2 Evergreen registers a version under EdgeUpdate for either the
+/// current user or the machine.
 pub fn is_webview2_installed() -> bool {
-    // // 测试：强制视为未安装，以调试下载/安装流程。调试完请删除或注释下面这行。
-    // return false;
-
     let registry_locations: &[(HKEY, &str)] = &[
         (
             HKEY::LOCAL_MACHINE,
@@ -42,91 +21,36 @@ pub fn is_webview2_installed() -> bool {
         ),
     ];
 
-    let mut registry_found = false;
-    for (root, path) in registry_locations {
-        let result = root.RegOpenKeyEx(Some(path), REG_OPTION::NoValue, KEY::READ);
-        if let Ok(hkey) = result {
-            let value_result = hkey.RegGetValue(None, Some("pv"), RRF::RT_REG_SZ);
-            if let Ok(RegistryValue::Sz(version)) = value_result {
-                if !version.is_empty() && version != "0.0.0.0" {
-                    registry_found = true;
-                    break;
-                }
-            }
-        }
-    }
-
-    if !registry_found {
-        return false;
-    }
-
-    let mut dll_paths = Vec::new();
-    if let Some(sys_dir) = get_system_directory() {
-        dll_paths.push(sys_dir.join("WebView2Loader.dll"));
-    }
-    if let Some(wow64_dir) = get_system_wow64_directory() {
-        dll_paths.push(wow64_dir.join("WebView2Loader.dll"));
-    }
-    for dll_path in &dll_paths {
-        if dll_path.exists() {
-            return true;
-        }
-    }
-
-    registry_found
+    registry_locations.iter().any(|(root, path)| {
+        let Ok(hkey) = root.RegOpenKeyEx(Some(path), REG_OPTION::NoValue, KEY::READ) else {
+            return false;
+        };
+        matches!(
+            hkey.RegGetValue(None, Some("pv"), RRF::RT_REG_SZ),
+            Ok(RegistryValue::Sz(version)) if !version.is_empty() && version != "0.0.0.0"
+        )
+    })
 }
 
-/// 检测 WebView2 是否被用户或组策略禁用
-///
-/// 检查以下注册表位置：
-/// - HKCU\Software\Policies\Microsoft\Edge\WebView2\BrowserExecutableFolder
-/// - HKLM\Software\Policies\Microsoft\Edge\WebView2\BrowserExecutableFolder
-/// - HKCU\Software\Microsoft\Edge\WebView2\BrowserExecutableFolder (设置为空字符串表示禁用)
-///
-/// 返回 Some(reason) 如果被禁用，None 如果未被禁用
+/// Detect WebView2 policy overrides that prevent use of Windows Evergreen.
 pub fn is_webview2_disabled() -> Option<String> {
-    // // 测试：强制视为已禁用，以调试下载/安装流程。调试完请删除或注释下面这行。
-    // return Some("Test Disable".to_string());
-
-    // 检查组策略禁用（通过 BrowserExecutableFolder 设置为特定值或空）
-    // 参考: https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution#detect-if-a-suitable-webview2-runtime-is-already-installed
-
-    // 检查 HKCU 和 HKLM 下的策略设置
-    let policy_paths = [
-        (
-            HKEY::CURRENT_USER,
-            r"Software\Policies\Microsoft\Edge\WebView2",
-        ),
-        (
-            HKEY::LOCAL_MACHINE,
-            r"Software\Policies\Microsoft\Edge\WebView2",
-        ),
+    let policy_path = r"Software\Policies\Microsoft\Edge\WebView2\BrowserExecutableFolder";
+    let executable = std::env::current_exe().ok();
+    let executable_name = executable
+        .as_ref()
+        .and_then(|path| path.file_name())
+        .and_then(|name| name.to_str());
+    let app_ids = [
+        "*",
+        "org.maapetit.desktop",
+        executable_name.unwrap_or("MaaPetit.exe"),
     ];
-
-    for (root, path) in &policy_paths {
-        let result = root.RegOpenKeyEx(Some(path), REG_OPTION::NoValue, KEY::READ);
-
-        if let Ok(hkey) = result {
-            // 检查 BrowserExecutableFolder 值 - 如果设置为空字符串，表示禁用
-            let value_result =
-                hkey.RegGetValue(None, Some("BrowserExecutableFolder"), RRF::RT_REG_SZ);
-
-            if let Ok(RegistryValue::Sz(value)) = value_result {
-                // 如果值为空字符串，表示通过策略禁用了 WebView2
-                if value.is_empty() {
-                    return Some("通过组策略禁用 (BrowserExecutableFolder 为空)".to_string());
-                }
-            }
-
-            // 检查 ReleaseChannelPreference 或其他禁用标志
-            let dword_result =
-                hkey.RegGetValue(None, Some("ReleaseChannelPreference"), RRF::RT_REG_DWORD);
-
-            // 值为 0 可能表示禁用了 Evergreen WebView2
-            if let Ok(RegistryValue::Dword(dword_value)) = dword_result {
-                if dword_value == 0 {
-                    // 这不一定表示完全禁用，只是偏好设置，继续检查其他项
-                }
+    for root in [HKEY::LOCAL_MACHINE, HKEY::CURRENT_USER] {
+        if let Ok(key) = root.RegOpenKeyEx(Some(policy_path), REG_OPTION::NoValue, KEY::READ) {
+            if app_ids.iter().any(|app_id| {
+                key.RegGetValue(None, Some(app_id), RRF::RT_REG_SZ).is_ok()
+            }) {
+                return Some("组策略指定了自定义 WebView2 运行时目录。".to_string());
             }
         }
     }

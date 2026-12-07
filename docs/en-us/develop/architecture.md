@@ -6,16 +6,16 @@ MaaPetit runs as a single desktop process (`MaaPetit.exe`, built from the Tauri 
 
 ```text
 +-------------------------------------------------------------------------+
-|  Desktop UI (React 19 + TypeScript + Zustand)    |
+|  Desktop UI (React 19 + TypeScript + Zustand)                           |
 |  - Task queue, 8 accent themes, fishing stats, 3 offline workbenches    |
 +------------------------+------------------------------+-----------------+
                                      | Tauri IPC
                                      v
 +-------------------------------------------------------------------------+
 |  Tauri 2 Rust Host (client/src-tauri, binary: mxu)                      |
-|  - commands/* (26 modules)        |
+|  - commands/* (26 modules)                                              |
 |  - WH_MOUSE_LL mouse_guard     - HDR WGC FP16 + D3D11 CS Tonemap Proxy  |
-|  - Local configuration and storage  - Sentry (no PII) |
+|  - Local configuration and storage  - Sentry (no PII)                   |
 +------------------------------------+------------------------------------+
                                      | C FFI + ControllerBound RAII
                                      v
@@ -51,11 +51,11 @@ The frontend uses React 19, Vite, and Zustand stores, running in the Tauri WebVi
 
 ## Tauri 2 Rust Host (`client/src-tauri/`)
 
-The Rust backend coordinates native OS hooks, MaaFramework FFI lifetimes, remote control, and updates:
+The Rust backend coordinates native OS hooks, MaaFramework FFI lifetimes, and local state:
 
-- **`src/commands/` (26 modules)**: Tauri command handlers covering MaaFramework lifecycle (`maa_core.rs`, `maa_agent.rs`), fishing harvest aggregation (`fishing_stats.rs`), diagnostic bundles (`task_diagnostics.rs`, `diagnostic_upload.rs`), and telemetry (`telemetry.rs`).
+- **`src/commands/` (26 modules)**: Tauri command handlers covering MaaFramework lifecycle (`maa_core.rs`, `maa_agent.rs`), fishing harvest aggregation (`fishing_stats.rs`), local diagnostic export (`file_ops.rs`), and structured telemetry (`telemetry.rs`).
 - **`src/mouse_guard.rs`**: hosts a low-level Windows mouse hook (`WH_MOUSE_LL`) controlled over named shared memory (`"MPMG"`, magic `0x4D50_4D47`) so background synthetic clicks are never deflected by physical mouse movement.
-- **`src/webview2/`**: detects missing Microsoft Edge WebView2 runtimes on clean Windows installations (`detection.rs`, `dialog.rs`, `install.rs`) and guides bootstrap installation.
+- **`src/webview2/`**: checks for an installed WebView2 Evergreen Runtime at startup and directs users to Microsoft if it is unavailable.
 
 ### HDR WGC FP16 + GPU Tone Mapping (`client/src-tauri/src/hdr/`)
 
@@ -109,6 +109,6 @@ Telemetry endpoints are declared in `interface.json` (`telemetry.sentry`), subje
 
 1. **Blocked in dev/debug builds**: `telemetryService.ts` (`isTelemetryBlockedByBuild()`) disables reporting whenever `import.meta.env.DEV` is true or the build is non-production.
 2. **No default PII**: Rust initializes Sentry (`commands/telemetry.rs`) with `send_default_pii(false)` and identifies installations solely by a one-way hashed anonymous `MACHINE_ID`.
-3. **Four user opt-out switches**: users can toggle `helpImproveSoftware`, `helpImproveRouteTelemetry`, `helpImproveCoastalSamples`, and `helpImproveBlessingStats` independently in settings.
+3. **Four independent opt-in switches**: users can toggle `helpImproveSoftware`, `helpImproveRouteTelemetry`, `helpImproveCoastalSamples`, and `helpImproveBlessingStats` independently in settings.
 4. **Free-text redaction**: `summarizeInputValue()` in `telemetryService.ts` collapses every free-text input (`StartGameProgram`, `Redeem_Codes`, `Nav_CustomNpc`, pickup/dialogue keywords, webhook URLs) to `'filled'` or `'empty'`, never transmitting raw strings or local paths.
-5. **Mandatory UID masking on images**: `coastal_samples.py` passes frames through `diagnostics.diagnostic_image(frame, full_frame=True)` to black out the bottom-right player UID rectangle before JPEG encoding and upload.
+5. **Local debug screenshots**: `diagnostics.diagnostic_image` masks the player UID on diagnostic images. Screenshots stay on the device and can be exported with the logs.

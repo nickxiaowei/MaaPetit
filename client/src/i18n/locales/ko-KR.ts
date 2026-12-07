@@ -456,16 +456,16 @@ export default {
     confirmBeforeDeleteHint: '삭제/목록 비우기 등 위험한 작업 전에 확인 대화 상자를 표시합니다',
     helpImproveSoftware: '소프트웨어 개선에 참여',
     helpImproveSoftwareHint:
-      '충돌, 작업 통계, 실패한 작업의 관련 로그와 오류 스크린샷을 Sentry로 전송하여 문제를 조사합니다. 로그와 스크린샷에는 게임 계정 정보가 포함될 수 있습니다. 언제든지 끌 수 있습니다.',
+      '문제 해결을 돕기 위해 충돌 보고서와 구조화된 작업 통계를 전송합니다.',
     helpImproveDiagnostics: '오류 및 실행 진단',
     helpImproveDiagnosticsHint:
-      '충돌 보고서와 작업 통계를 Sentry로 전송하고 실패한 작업의 스크린샷을 업로드합니다. UID는 가리지만 다른 게임 계정 정보가 보일 수 있습니다.',
+      '문제 해결을 돕기 위해 충돌 보고서와 구조화된 작업 통계를 Sentry에 전송합니다.',
     helpImproveRouteTelemetry: '경로 및 좌표 최적화',
     helpImproveRouteTelemetryHint:
       '경로 웨이포인트 도달 오차, 끼임 탈출 및 채집 상호작용 통계를 전송하여 막히기 쉬운 지점을 분석하고 좌표를 미세 조정합니다.',
-    helpImproveCoastalSamples: '해안·날씨 시각 샘플링',
+    helpImproveCoastalSamples: '실행 환경 및 작업 통계',
     helpImproveCoastalSamplesHint:
-      '실행 환경과 작업 통계를 전송하고 낚시 중 UID를 가린 게임 스크린샷을 업로드합니다(기기당 하루 최대 5장). 화면 인식 개선에 활용됩니다.',
+      '기능 성능 분석을 위해 실행 환경 정보와 집계된 작업 통계를 전송합니다.',
     helpImproveBlessingStats: '축복의 반짝임 통계',
     helpImproveBlessingStatsHint:
       '최대 레벨 색상 횟수와 블링 획득량을 익명으로 전송하여 무지개 확률 확인 및 추천 전략 최적화에 활용합니다(UID나 기기 정보 미포함).',

@@ -457,16 +457,16 @@ export default {
       'Show a confirmation dialog before delete/clear list and other dangerous actions.',
     helpImproveSoftware: 'Help Improve the Software',
     helpImproveSoftwareHint:
-      'Send crash reports, task statistics, and relevant logs and error screenshots from failed tasks to Sentry for troubleshooting. Logs and screenshots may contain game account information. You can turn this off at any time.',
+      'Share crash reports and structured task statistics to help troubleshoot issues.',
     helpImproveDiagnostics: 'Error & Runtime Diagnostics',
     helpImproveDiagnosticsHint:
-      'Send crash reports and task statistics to Sentry, and upload screenshots from failed tasks. The UID is masked, but other game account information may be visible.',
+      'Send crash reports and structured task statistics to Sentry for troubleshooting.',
     helpImproveRouteTelemetry: 'Route & Coordinate Tuning',
     helpImproveRouteTelemetryHint:
       'Report waypoint arrival offsets, unstuck events, and pickup interaction stats to analyze stuck spots and fine-tune route coordinates.',
-    helpImproveCoastalSamples: 'Coastal & Weather Visual Sampling',
+    helpImproveCoastalSamples: 'Environment & Task Statistics',
     helpImproveCoastalSamplesHint:
-      'Send environment and task statistics, and occasionally upload UID-masked game screenshots while fishing (up to 5 per device daily) to improve visual recognition.',
+      'Send environment information and aggregate task statistics to help evaluate how tasks perform.',
     helpImproveBlessingStats: 'Eureka Statistics',
     helpImproveBlessingStatsHint:
       'Anonymously report max-level color counts and Bling farming yields to verify iridescent rates and optimize recommendations, without UID or device info.',

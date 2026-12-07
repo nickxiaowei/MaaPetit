@@ -1324,64 +1324,11 @@ class TestFishingPerformanceAndReliability(unittest.TestCase):
         self.assertEqual(len(moves), 1)
         self.assertEqual(fish_calls["n"], 1)  # Did NOT re-scan fish once solid hit arrived.
 
-    def test_coastal_sample_jpeg_metadata_roundtrip_and_ground_truth_events(self) -> None:
-        if not hasattr(cv_mod.cv2, "imencode"):
-            self.skipTest("requires real OpenCV runtime")
+    def test_decode_graphics_preset_flag(self) -> None:
         from maapetit.agent import coastal_samples as cs_mod
 
-        img = np.full((120, 160, 3), (90, 60, 20), dtype=np.uint8)
-        ok, buf = cv_mod.cv2.imencode(".jpg", img, [int(cv_mod.cv2.IMWRITE_JPEG_QUALITY), 85])
-        self.assertTrue(ok)
-        raw_jpg = buf.tobytes()
-        self.assertIsNone(cs_mod.read_sample_metadata(raw_jpg))
-
-        meta = {
-            "event": "reticle_hit",
-            "lighting": "night_bright",
-            "target_xy": [265.0, 325.0],
-            "box": [240, 305, 52, 40],
-            "source": "night_rim",
-            "is_gold": False,
-            "ring": {"cov": 0.92, "tr": 4, "ib": 195},
-        }
-        tagged = cs_mod.embed_sample_metadata(raw_jpg, meta)
-        self.assertTrue(tagged.startswith(b"\xff\xd8") and tagged.endswith(b"\xff\xd9"))
-        self.assertEqual(cs_mod.read_sample_metadata(tagged), meta)
-
-        decoded = cv_mod.cv2.imdecode(np.frombuffer(tagged, dtype=np.uint8), cv_mod.cv2.IMREAD_COLOR)
-        self.assertIsNotNone(decoded)
-        self.assertEqual(decoded.shape, img.shape)
-
-        for ev in ("reticle_hit", "reticle_miss", "reticle_timeout"):
-            self.assertIn(ev, cs_mod._VALID_EVENTS)
-
-        # Decode miHoYo bit-30 auto-default graphics preset flag and test shore biome palette summary.
         self.assertEqual(cs_mod._decode_preset_flag(0x40000002), (2, True))
         self.assertEqual(cs_mod._decode_preset_flag(1), (1, False))
-
-        # Lush green coast (禾夏草滩-like) vs warm terracotta/sand coast (塔法/沙滩-like) vs snow.
-        green_shore = np.zeros((360, 640, 3), dtype=np.uint8)
-        green_shore[:, :320] = (170, 145, 20)   # deep ocean left
-        green_shore[:, 320:] = (75, 165, 90)    # lush green meadow right
-        p_green = cs_mod._scene_shore_palette(green_shore)
-        self.assertIsNotNone(p_green)
-        self.assertGreater(p_green["green_r"], 0.85)
-        self.assertLess(p_green["warm_r"], 0.1)
-
-        warm_shore = np.zeros((360, 640, 3), dtype=np.uint8)
-        warm_shore[:, :320] = (170, 145, 20)    # deep ocean left
-        warm_shore[:, 320:] = (70, 125, 185)    # warm ochre/terracotta sand right
-        p_warm = cs_mod._scene_shore_palette(warm_shore)
-        self.assertIsNotNone(p_warm)
-        self.assertGreater(p_warm["warm_r"], 0.85)
-        self.assertLess(p_warm["green_r"], 0.1)
-
-        snow_shore = np.zeros((360, 640, 3), dtype=np.uint8)
-        snow_shore[:, :320] = (170, 145, 20)    # deep ocean left
-        snow_shore[:, 320:] = (232, 226, 220)   # bright snow right
-        p_snow = cs_mod._scene_shore_palette(snow_shore)
-        self.assertIsNotNone(p_snow)
-        self.assertGreater(p_snow["snow_r"], 0.85)
 
     def test_night_reef_step_and_indigo_wave_lace_rejected_while_slate_sunset_fish_detected(self) -> None:
         if not hasattr(cv_mod.cv2, "cvtColor"):
@@ -1600,10 +1547,6 @@ class TestBazaarCompetitionAvoidance(unittest.TestCase):
         detector = SimpleNamespace(detect=lambda _f: None)
         food_vision = SimpleNamespace(ready=False)
         submitted: list[str] = []
-        sampler = SimpleNamespace(
-            maybe_capture_lighting_shift=lambda _f: None,
-            submit=lambda _f, ev: submitted.append(ev),
-        )
 
         # Case 1: Pre-aim detection immediately abandons spot without aiming.
         aim_called = {"n": 0}
@@ -1626,7 +1569,6 @@ class TestBazaarCompetitionAvoidance(unittest.TestCase):
                 fvision,
                 detector,
                 food_vision,
-                sampler,
                 side="left",
                 spot_label="南岸西角",
                 max_catches=0,
@@ -1641,7 +1583,6 @@ class TestBazaarCompetitionAvoidance(unittest.TestCase):
             )
         self.assertEqual((status, c_add, cast_add, eat_add), ("avoided", 0, 0, 0))
         self.assertEqual(aim_called["n"], 0)
-        self.assertEqual(submitted, [])
 
         # Case 2: Mid-aim abort returns "avoided" immediately without retrying or submitting cast_escape.
         fish = _fish(600, 280, dist=170, source="primary")
@@ -1661,7 +1602,6 @@ class TestBazaarCompetitionAvoidance(unittest.TestCase):
                 fvision,
                 detector,
                 food_vision,
-                sampler,
                 side="left",
                 spot_label="南岸西角",
                 max_catches=0,
@@ -1677,7 +1617,6 @@ class TestBazaarCompetitionAvoidance(unittest.TestCase):
         self.assertEqual((status2, c2, cast2, eat2), ("avoided", 0, 0, 0))
         self.assertEqual(mock_aim.call_count, 1)
         self.assertIsNotNone(mock_aim.call_args.kwargs.get("abort_check"))
-        self.assertEqual(submitted, [])
 
 
 class TestCoastalEndRecoveryAndNavigation(unittest.TestCase):
@@ -3038,7 +2977,6 @@ class TestCoastalInlandEdgeNudge(unittest.TestCase):
             patch.object(cf_mod, "CoastalVision", return_value=SimpleNamespace(reticle_ready=False)),
             patch.object(cf_mod, "DialogueDetector", return_value=SimpleNamespace(detect=lambda _f: None)),
             patch.object(cf_mod, "FoodVision", return_value=SimpleNamespace(ready=False)),
-            patch.object(cf_mod, "CoastalSampleCollector", return_value=SimpleNamespace(submit=lambda *a, **kw: None, maybe_capture_lighting_shift=lambda _f: None)),
             patch.object(cf_mod, "ensure_fishing_rod_equipped", side_effect=AssertionError("should not equip rod")),
             patch.object(cf_mod, "detect_fish_shadows", side_effect=AssertionError("should not scan fish")),
             patch.object(cf_mod, "FishingSessionTracker", side_effect=AssertionError("should not record fishing stats")),
@@ -3409,11 +3347,6 @@ class TestCoastalInlandEdgeNudge(unittest.TestCase):
                 patch.object(cf_mod, "CoastalVision", return_value=SimpleNamespace(reticle_ready=False)),
                 patch.object(cf_mod, "DialogueDetector", return_value=SimpleNamespace(detect=lambda _f: None)),
                 patch.object(cf_mod, "FoodVision", return_value=SimpleNamespace(ready=False)),
-                patch.object(
-                    cf_mod,
-                    "CoastalSampleCollector",
-                    return_value=SimpleNamespace(submit=lambda *a, **kw: None, maybe_capture_lighting_shift=lambda _f: None),
-                ),
                 patch.object(cf_mod, "ensure_fishing_rod_equipped", side_effect=AssertionError("must not equip rod")),
                 patch.object(cf_mod, "detect_fish_shadows", side_effect=AssertionError("must not scan fish")),
                 patch.object(cf_mod, "_ensure_patrol_sprint", side_effect=AssertionError("sprint must stay disabled")),

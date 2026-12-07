@@ -325,29 +325,204 @@ pub fn maa_set_save_draw(state: State<'_, Arc<MaaState>>, enabled: bool) -> Resu
         .map_err(|e| format!("设置保存调试图像失败: {}", e))
 }
 
-/// 运行程序并等待其退出
+/// 校验并运行缓存中的微软 VC++ 安装程序。
 #[tauri::command]
-pub async fn run_and_wait(file_path: String) -> Result<i32, String> {
-    info!("run_and_wait: {}", file_path);
-
+pub async fn install_vcredist(file_path: String) -> Result<i32, String> {
     #[cfg(windows)]
     {
-        use std::os::windows::process::CommandExt;
-        use std::process::Command;
-        let status = Command::new(&file_path)
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| format!("Failed to run file: {}", e))?;
-
-        let exit_code = status.code().unwrap_or(-1);
-        info!("run_and_wait finished with exit code: {}", exit_code);
-        Ok(exit_code)
+        tauri::async_runtime::spawn_blocking(move || install_verified_vcredist(&file_path))
+            .await
+            .map_err(|e| format!("等待 VC++ 安装失败: {e}"))?
     }
 
     #[cfg(not(windows))]
     {
         let _ = file_path;
-        Err("run_and_wait is only supported on Windows".to_string())
+        Err("VC++ 安装仅支持 Windows".to_string())
+    }
+}
+
+#[cfg(windows)]
+fn install_verified_vcredist(file_path: &str) -> Result<i32, String> {
+    use std::os::windows::process::CommandExt;
+    use std::path::Path;
+    use std::process::Command;
+
+    let cache = super::utils::get_app_data_dir()?
+        .join("cache")
+        .canonicalize()
+        .map_err(|err| format!("无法访问安装程序缓存: {err}"))?;
+    let installer = Path::new(file_path)
+        .canonicalize()
+        .map_err(|err| format!("无法访问 VC++ 安装程序: {err}"))?;
+    let valid_name = installer
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| {
+            ["vc_redist.x86.exe", "vc_redist.x64.exe", "vc_redist.arm64.exe"]
+                .iter()
+                .any(|expected| name.eq_ignore_ascii_case(expected))
+        });
+    if installer.parent() != Some(cache.as_path()) || !valid_name {
+        return Err("VC++ 安装程序路径无效".into());
+    }
+
+    // Keep FILE_SHARE_READ for the entire verification and launch to deny replacement.
+    let locked_file = open_installer_for_verification(&installer)
+        .map_err(|err| format!("无法锁定 VC++ 安装程序: {err}"))?;
+    verify_microsoft_signature(&installer, &locked_file)?;
+
+    let system_dir = winsafe::GetSystemDirectory()
+        .map_err(|err| format!("无法访问 Windows 系统目录: {err}"))?;
+    let status = Command::new(&installer)
+        .current_dir(system_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|err| format!("无法运行 VC++ 安装程序: {err}"))?;
+    drop(locked_file);
+    Ok(status.code().unwrap_or(-1))
+}
+
+#[cfg(windows)]
+fn open_installer_for_verification(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows::Win32::Storage::FileSystem::FILE_SHARE_READ;
+
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ.0)
+        .open(path)
+}
+
+#[cfg(windows)]
+fn verify_microsoft_signature(path: &std::path::Path, file: &std::fs::File) -> Result<(), String> {
+    use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::{HANDLE, HWND};
+    use windows::Win32::Security::Cryptography::{
+        CertGetNameStringW, CertVerifyCertificateChainPolicy, CERT_CHAIN_POLICY_MICROSOFT_ROOT,
+        CERT_CHAIN_POLICY_PARA, CERT_CHAIN_POLICY_STATUS, CERT_NAME_SIMPLE_DISPLAY_TYPE,
+    };
+    use windows::Win32::Security::WinTrust::{
+        WinVerifyTrust, WTHelperGetProvCertFromChain, WTHelperGetProvSignerFromChain,
+        WTHelperProvDataFromStateData, WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA,
+        WINTRUST_DATA_0, WINTRUST_FILE_INFO, WTD_CHOICE_FILE, WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
+        WTD_REVOKE_WHOLECHAIN, WTD_STATEACTION_CLOSE, WTD_STATEACTION_VERIFY, WTD_UI_NONE,
+    };
+
+    let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+    let mut file_info = WINTRUST_FILE_INFO {
+        cbStruct: size_of::<WINTRUST_FILE_INFO>() as u32,
+        pcwszFilePath: PCWSTR(path.as_ptr()),
+        hFile: HANDLE(file.as_raw_handle()),
+        ..Default::default()
+    };
+    let mut trust_data = WINTRUST_DATA {
+        cbStruct: size_of::<WINTRUST_DATA>() as u32,
+        dwUIChoice: WTD_UI_NONE,
+        fdwRevocationChecks: WTD_REVOKE_WHOLECHAIN,
+        dwUnionChoice: WTD_CHOICE_FILE,
+        Anonymous: WINTRUST_DATA_0 {
+            pFile: &mut file_info,
+        },
+        dwStateAction: WTD_STATEACTION_VERIFY,
+        dwProvFlags: WTD_REVOCATION_CHECK_CHAIN_EXCLUDE_ROOT,
+        ..Default::default()
+    };
+    let mut policy = WINTRUST_ACTION_GENERIC_VERIFY_V2;
+    // WinTrust owns the signer pointers until WTD_STATEACTION_CLOSE. The file and
+    // UTF-16 path remain alive for both calls.
+    let (status, microsoft) = unsafe {
+        let status = WinVerifyTrust(
+            HWND::default(),
+            &mut policy,
+            (&mut trust_data as *mut WINTRUST_DATA).cast(),
+        );
+        let microsoft = status == 0 && {
+            let provider = WTHelperProvDataFromStateData(trust_data.hWVTStateData);
+            !provider.is_null() && {
+                let signer = WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+                signer.as_ref().is_some_and(|signer_data| {
+                    let para = CERT_CHAIN_POLICY_PARA {
+                        cbSize: size_of::<CERT_CHAIN_POLICY_PARA>() as u32,
+                        ..Default::default()
+                    };
+                    let mut chain_status = CERT_CHAIN_POLICY_STATUS {
+                        cbSize: size_of::<CERT_CHAIN_POLICY_STATUS>() as u32,
+                        ..Default::default()
+                    };
+                    if signer_data.pChainContext.is_null()
+                        || !CertVerifyCertificateChainPolicy(
+                            CERT_CHAIN_POLICY_MICROSOFT_ROOT,
+                            signer_data.pChainContext,
+                            &para,
+                            &mut chain_status,
+                        )
+                        .as_bool()
+                        || chain_status.dwError != 0
+                    {
+                        return false;
+                    }
+                    let cert = WTHelperGetProvCertFromChain(signer, 0);
+                    cert.as_ref().is_some_and(|cert| {
+                        if cert.pCert.is_null() {
+                            return false;
+                        }
+                        let mut name = [0u16; 64];
+                        let len = CertGetNameStringW(
+                            cert.pCert,
+                            CERT_NAME_SIMPLE_DISPLAY_TYPE,
+                            0,
+                            None,
+                            Some(&mut name),
+                        ) as usize;
+                        len > 1
+                            && len <= name.len()
+                            && name[..len - 1]
+                                .iter()
+                                .copied()
+                                .eq("Microsoft Corporation".encode_utf16())
+                    })
+                })
+            }
+        };
+        trust_data.dwStateAction = WTD_STATEACTION_CLOSE;
+        WinVerifyTrust(
+            HWND::default(),
+            &mut policy,
+            (&mut trust_data as *mut WINTRUST_DATA).cast(),
+        );
+        (status, microsoft)
+    };
+    if microsoft {
+        Ok(())
+    } else {
+        Err(format!(
+            "无法验证 VC++ 安装程序的微软数字签名（0x{:08X}）",
+            status as u32
+        ))
+    }
+}
+
+#[cfg(all(test, windows))]
+mod vcredist_tests {
+    use super::{open_installer_for_verification, verify_microsoft_signature};
+    use std::path::PathBuf;
+
+    #[test]
+    fn vcredist_rejects_unsigned_executable() {
+        let path = std::env::current_exe().unwrap();
+        let file = open_installer_for_verification(&path).unwrap();
+        assert!(verify_microsoft_signature(&path, &file).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires an official VC++ redistributable downloaded for the test"]
+    fn vcredist_accepts_official_installer() {
+        let path = PathBuf::from(std::env::var_os("MAAPETIT_TEST_VCREDIST").unwrap());
+        let file = open_installer_for_verification(&path).unwrap();
+        verify_microsoft_signature(&path, &file).unwrap();
+        assert!(std::fs::OpenOptions::new().write(true).open(&path).is_err());
     }
 }
 
@@ -1038,17 +1213,9 @@ pub fn get_system_info() -> SystemInfo {
 /// 获取当前使用的 WebView2 目录
 #[tauri::command]
 pub fn get_webview2_dir() -> WebView2DirInfo {
-    if let Ok(folder) = std::env::var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER") {
-        WebView2DirInfo {
-            path: folder,
-            system: false,
-        }
-    } else {
-        // 没有设置自定义目录，使用系统 WebView2
-        WebView2DirInfo {
-            path: String::new(),
-            system: true,
-        }
+    WebView2DirInfo {
+        path: String::new(),
+        system: true,
     }
 }
 
