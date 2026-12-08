@@ -187,9 +187,9 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Action Local
 - CPython 嵌入式包（`python_embed_sha256`）：按 `.python-version` 推导 `python-{version}-embed-amd64.zip`
 - MaaFramework 原生 SDK（`maafw_sdk_sha256`）：按 `uv.lock` 中的 `maafw` 版本推导 `MAA-win-x86_64-v{version}.zip`
 
-根目录 `pyproject.toml` 与 `uv.lock` 作为 Python 依赖的单一真源（`[project].dependencies` 仅包含 6 个运行时依赖，`pillow` 等发版/开发辅助依赖隔离在 `[dependency-groups]` 中，不会进入运行包）：
+根目录 `pyproject.toml` 与 `uv.lock` 作为 Python 依赖的单一真源（`[project].dependencies` 仅包含 5 个运行时依赖，`pillow` 等发版/开发辅助依赖隔离在 `[dependency-groups]` 中，不会进入运行包）：
 
-- `maafw==5.14.2`、`MaaAgentBinary==1.0.1`、`numpy==1.26.4`、`opencv-python==4.10.0.84`、`scipy==1.13.1`、`StrEnum==0.4.15`
+- `maafw==5.14.2`、`MaaAgentBinary==1.0.1`、`numpy==1.26.4`、`opencv-python==4.10.0.84`、`StrEnum==0.4.15`
 
 `scripts/release.py` 在打包时执行 `uv export --frozen --no-default-groups` 并通过 `uv pip install --target --require-hashes --only-binary :all:` 将锁定 wheel 以及本地 `maapetit` 包（`src/maapetit/`）直接写入嵌入式 `python/Lib/site-packages`（同时移除与 `maafw/` 重复的 `maa/bin/` DLL），运行包内无需安装 `pip`，也无需在用户机器上联网拉取依赖。更新 Python 依赖时只需更新 `pyproject.toml` 并执行 `uv lock`；若升级 `maafw` 或 Python 版本，须同步更新 `.python-version` 与 `build/runtime.lock.json`。
 

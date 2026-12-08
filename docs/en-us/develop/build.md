@@ -154,13 +154,12 @@ When updating a local `MaaPetit.exe` at the repository root:
 - **Embedded CPython** (`python_embed_sha256`): `python-{version}-embed-amd64.zip` from `.python-version`, configured with `python312._pth` enabling `Lib/site-packages` and `import site`.
 - **MaaFramework SDK** (`maafw_sdk_sha256`): `MAA-win-x86_64-v{version}.zip` from `uv.lock`'s `maafw` package, extracting `bin/*.dll` into `maafw/`, `share/MaaAgentBinary/*` into `maafw/MaaAgentBinary/`, and `LICENSE.md` to `licenses/MaaFramework-LGPL-3.0.md`.
 
-`pyproject.toml` and `uv.lock` are the single source of truth for Python dependencies (6 runtime packages under `[project].dependencies`; release/dev tools such as `pillow` stay isolated in `[dependency-groups]` and never enter the shipped runtime):
+`pyproject.toml` and `uv.lock` are the single source of truth for Python dependencies (5 runtime packages under `[project].dependencies`; release/dev tools such as `pillow` stay isolated in `[dependency-groups]` and never enter the shipped runtime):
 
 - `maafw==5.14.2` (duplicate `maa/bin/` DLLs removed in favor of `maafw/`)
 - `MaaAgentBinary==1.0.1`
 - `numpy==1.26.4`
 - `opencv-python==4.10.0.84`
-- `scipy==1.13.1`
 - `StrEnum==0.4.15`
 
 `scripts/release.py` exports the locked runtime dependencies with `uv export --frozen --no-default-groups` and installs verified binary wheels plus the local `maapetit` package (`src/maapetit/`) directly into `python/Lib/site-packages` with `uv pip install --target`, so the embedded Python runtime never installs or runs `pip`. During staging, `prepare()` also writes `maafw/integrity.json` (recording sizes and SHA-256 hashes of all `maafw/*.dll` files for client-side load-failure diagnostics) and copies `build/runtime.lock.json` to `runtime-manifest.json`.

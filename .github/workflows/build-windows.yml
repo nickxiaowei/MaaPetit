@@ -78,6 +78,7 @@ jobs:
       - name: Verify the Windows ZIP and executable
         shell: python {0}
         run: |
+          from collections import Counter
           import hashlib
           import json
           import struct
@@ -107,6 +108,16 @@ jobs:
                   executable.seek(struct.unpack_from("<I", header, 60)[0])
                   if executable.read(6) != b"PE\x00\x00\x64\x86":
                       raise SystemExit("MaaPetit.exe is not a Windows x64 PE")
+              files = [item for item in archive.infolist() if not item.is_dir()]
+              groups = Counter()
+              for item in files:
+                  groups[item.filename.split("/", 1)[0]] += item.compress_size
+              print("Largest runtime components (compressed bytes):")
+              for name, size in groups.most_common(8):
+                  print(f"{size:>12,}  {name}")
+              print("Largest runtime files (compressed bytes):")
+              for item in sorted(files, key=lambda item: item.compress_size, reverse=True)[:12]:
+                  print(f"{item.compress_size:>12,}  {item.filename}")
           print(f"{package.name}  SHA-256 {digest}")
       - name: Upload npm diagnostics on failure
         if: failure()
