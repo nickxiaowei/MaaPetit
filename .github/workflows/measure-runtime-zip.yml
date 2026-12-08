@@ -1,0 +1,57 @@
+name: Measure runtime ZIP compression
+
+on:
+  push:
+    branches: [dev]
+    paths: ['.github/workflows/measure-runtime-zip.yml']
+
+permissions:
+  actions: read
+
+jobs:
+  compare:
+    if: github.repository == 'nickxiaowei/MaaPetit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download the verified Windows runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16143433615/zip" > original.zip
+      - name: Recompress and compare every file
+        shell: python3 {0}
+        run: |
+          import copy
+          import hashlib
+          import zipfile
+          from pathlib import Path
+          from time import perf_counter
+
+          original = Path("original.zip")
+          reduced = Path("MaaPetit-v0.2.1-win-x86_64-deflate9.zip")
+          with original.open("rb") as stream:
+              assert hashlib.file_digest(stream, "sha256").hexdigest() == "48a8f00729d6c490e69d1eb4804fa8247c1829602d36332040e2264431a78bc1"
+          start = perf_counter()
+          with zipfile.ZipFile(original) as source, zipfile.ZipFile(reduced, "w") as output:
+              for entry in source.infolist():
+                  output.writestr(copy.copy(entry), source.read(entry), zipfile.ZIP_DEFLATED, 9)
+          seconds = perf_counter() - start
+          with zipfile.ZipFile(original) as source, zipfile.ZipFile(reduced) as output:
+              assert source.namelist() == output.namelist()
+              for entry in source.infolist():
+                  with source.open(entry) as a, output.open(entry.filename) as b:
+                      assert hashlib.file_digest(a, "sha256").digest() == hashlib.file_digest(b, "sha256").digest(), entry.filename
+              print(f"Verified {len(output.infolist())} ZIP entries byte-for-byte.")
+          old = original.stat().st_size
+          new = reduced.stat().st_size
+          print(f"Original: {old:,} bytes; Deflate level 9: {new:,} bytes; saved: {old-new:,} bytes ({(old-new)/old:.2%}); compression: {seconds:.2f}s.")
+          with reduced.open("rb") as stream:
+              print(f"SHA-256 {hashlib.file_digest(stream, 'sha256').hexdigest()}")
+          if new >= old:
+              reduced.unlink()
+      - name: Upload the smaller ZIP
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: MaaPetit-v0.2.1-win-x86_64-deflate9.zip
+          archive: false
+          if-no-files-found: ignore
