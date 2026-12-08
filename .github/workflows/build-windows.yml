@@ -5,6 +5,7 @@ on:
     branches: [dev]
     paths:
       - '.github/workflows/build-windows.yml'
+      - 'scripts/build.ps1'
   workflow_dispatch:
     inputs:
       version:

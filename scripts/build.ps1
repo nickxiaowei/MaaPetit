@@ -84,7 +84,7 @@ try {
     # download a project-local copy under .build/ (never touch the user's system PATH).
     $expectedNode = 'v' + (Get-Content -LiteralPath '.node-version' -Raw).Trim()
     $actualNode = ''
-    $systemNode = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue
+    $systemNode = Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($systemNode) {
         $actualNode = ([string](& $systemNode.Source --version)).Trim()
         if ($LASTEXITCODE -ne 0) { $actualNode = '' }
@@ -124,7 +124,7 @@ try {
         $rustChannel = $Matches[1]
     }
     $actualCargo = ''
-    $systemCargo = Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue
+    $systemCargo = Get-Command cargo.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($systemCargo) {
         $actualCargo = ([string](& $systemCargo.Source --version)).Trim()
         if ($LASTEXITCODE -ne 0) { $actualCargo = '' }
