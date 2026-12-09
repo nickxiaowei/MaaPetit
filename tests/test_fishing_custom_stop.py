@@ -151,17 +151,6 @@ class _FakeStatsTracker:
         self.finished_kwargs = kwargs
 
 
-class _FakeSampler:
-    def __init__(self, *args, **kwargs) -> None:
-        pass
-
-    def submit(self, *args, **kwargs) -> None:
-        pass
-
-    def maybe_capture_lighting_shift(self, *args, **kwargs) -> None:
-        pass
-
-
 class _FakeFishingVision:
     bite_ready = True
     tool_tab_ready = True
@@ -321,7 +310,6 @@ class SpotFishingCustomStopTests(unittest.TestCase):
             patch.object(f_mod, "CoastalVision", return_value=_FakeCoastalVision()),
             patch.object(f_mod, "DialogueDetector", return_value=_FakeDialogueDetector()),
             patch.object(f_mod, "FoodVision", return_value=_FakeFoodVision()),
-            patch.object(f_mod, "CoastalSampleCollector", return_value=_FakeSampler()),
             patch.object(f_mod, "FishingSessionTracker", side_effect=_make_stats),
             patch.object(f_mod, "run_reel_loop", side_effect=_fake_run_reel_loop),
             patch.object(f_mod, "retract_cast_and_wait", side_effect=_fake_retract),
@@ -548,7 +536,6 @@ class CoastalFishingCustomStopTests(unittest.TestCase):
             patch.object(cf_mod, "CoastalVision", return_value=_FakeCoastalVision()),
             patch.object(cf_mod, "DialogueDetector", return_value=_FakeDialogueDetector()),
             patch.object(cf_mod, "FoodVision", return_value=_FakeFoodVision()),
-            patch.object(cf_mod, "CoastalSampleCollector", return_value=_FakeSampler()),
             patch.object(cf_mod, "FishingSessionTracker", side_effect=_make_stats),
             patch.object(cf_mod, "ensure_fishing_rod_equipped", return_value=True),
             patch.object(cf_mod, "segment_open_ocean", return_value=np.zeros((720, 1280), dtype=np.uint8)),
@@ -560,7 +547,6 @@ class CoastalFishingCustomStopTests(unittest.TestCase):
             patch.object(cf_mod, "detect_incoming_call_popup", return_value=None),
             patch.object(cf_mod, "is_idle_hud", return_value=True),
             patch.object(cf_mod, "aim_and_cast_reticle", return_value=fake_aim_res),
-            patch.object(cf_mod, "submit_aim_samples", lambda *a, **kw: None),
             patch.object(cf_mod, "relative_camera", lambda *a, **kw: None),
             patch.object(cf_mod, "task_time", fake_task_time),
             patch.object(fishing_stop, "task_time", fake_task_time),

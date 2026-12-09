@@ -1,3 +1,4 @@
+import { PROJECT_UPDATES_ENABLED } from '@/services/updateService';
 import { useRef, useState, lazy, Suspense } from 'react';
 import { AlertTriangle, ArrowDownToLine, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -53,6 +54,7 @@ export function TopBarUpdateIndicator({ placement }: { placement: 'titlebar' | '
   const [open, setOpen] = useState(false);
   const state = updateIndicatorState(download, install, info);
 
+  if (!PROJECT_UPDATES_ENABLED) return null;
   if ((placement === 'titlebar') !== hasCustomTitleBar() || state === 'hidden') return null;
 
   const percent = Math.max(0, Math.min(100, Math.round(progress?.progress ?? 0)));

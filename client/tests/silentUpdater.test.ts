@@ -65,6 +65,7 @@ vi.mock('@/services/updateService', async importOriginal => {
     isDebugVersion: () => false,
     isActionableGitHubError: actual.isActionableGitHubError,
     MIRRORCHYAN_ERROR_CODES: actual.MIRRORCHYAN_ERROR_CODES,
+    PROJECT_UPDATES_ENABLED: actual.PROJECT_UPDATES_ENABLED,
     FallbackUpdateError: fixture.FallbackUpdateError,
     checkAndPrepareDownload: fixture.check,
   };

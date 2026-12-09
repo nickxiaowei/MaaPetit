@@ -839,7 +839,6 @@ class FishingAction(CustomAction):
                     )
                 elif reel_outcome == "caught":
                     if is_line_snap_after_reel(runtime, toast_detected=reel_toast_detected):
-                        _flush_cast_samples("snapped")
                         reel_failures += 1
                         runtime.log(f"第 {idx} 竿检测到断线/脱钩提示，不计入钓获条数。", detail=True)
                     else:
@@ -858,12 +857,6 @@ class FishingAction(CustomAction):
                             )
                             caught_name = catch_info.name
                             caught_radiant = catch_info.is_radiant
-                        _flush_cast_samples(
-                            "caught",
-                            catch_name=caught_name,
-                            catch_rarity=catch_rarity,
-                            catch_badge_bgr=catch_badge_bgr,
-                        )
                         name_tag = f"（{caught_name}）" if caught_name else ""
                         radiant_tag = "【焕彩】" if caught_radiant else ""
                         runtime.log(f"第 {idx} 竿成功收竿{name_tag}{radiant_tag}（红线控线 {red_pauses} 次）。", detail=True)

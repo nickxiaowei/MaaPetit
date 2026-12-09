@@ -60,3 +60,5 @@ declare module 'driver.js' {
 }
 
 declare module 'driver.js/dist/driver.css';
+
+declare const __MAAPETIT_PROJECT_UPDATES_ENABLED__: boolean;

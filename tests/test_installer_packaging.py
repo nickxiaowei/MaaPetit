@@ -499,8 +499,9 @@ class InstallerPackagingTests(unittest.TestCase):
             (root / 'CHANGELOG.md').write_text('## [0.2.2]\n- updates\n')
             with mock.patch.object(publish_release, 'ROOT', root), mock.patch.dict(os.environ, {'GITHUB_REPOSITORY': 'example/MaaPetit'}):
                 notes = publish_release.release_notes('0.2.2', 'v0.2.2', 'fixture')
-            for suffix in ('-setup.exe', '-win-x86_64.zip', '.patch.zip'):
+            for suffix in ('-setup.exe', '-win-x86_64.zip'):
                 self.assertIn(suffix, notes)
+            self.assertNotIn('.patch.zip', notes)
         workflow = (ROOT / '.github/workflows/build-windows.yml').read_text()
         self.assertIn('-InstallerMode Auto', workflow)
         self.assertNotIn('-InstallerMode Required', workflow)

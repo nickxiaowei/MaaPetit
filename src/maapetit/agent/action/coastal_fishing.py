@@ -3418,15 +3418,6 @@ class CoastalFishingAction(CustomAction):
         pier_shuttle_test = bool(params.get("pier_shuttle_test", False)) or node_name == "MaaPetit_PierBypassTest"
         patrol_only = pier_shuttle_test or bool(params.get("patrol_only", False)) or node_name == "MaaPetit_CoastalPatrolTest"
         shuttle_post_pass_s = max(0.8, min(12.0, float(params.get("shuttle_post_pass_s", 2.5))))
-        if pier_shuttle_test:
-            sampler = type(
-                "_NoopSampler",
-                (),
-                {
-                    "submit": staticmethod(lambda *a, **kw: None),
-                    "maybe_capture_lighting_shift": staticmethod(lambda *a, **kw: None),
-                },
-            )()
         patrol_profile = _normalize_patrol_profile(params.get("patrol_profile", "contour_2d"))
         use_contour_2d = patrol_profile in ("contour_2d", "contour_2d_walk")
         legacy_v0117 = patrol_profile == "v0117"

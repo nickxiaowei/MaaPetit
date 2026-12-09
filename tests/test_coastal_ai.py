@@ -2140,7 +2140,6 @@ class TestCoastalAIHelpers(unittest.TestCase):
             patch.object(cf_mod, "FishingVision", return_value=SimpleNamespace(bite_ready=False, tool_tab_ready=False)),
             patch.object(cf_mod, "CoastalVision", return_value=SimpleNamespace(reticle_ready=False)),
             patch.object(cf_mod, "FoodVision", return_value=SimpleNamespace(ready=False)),
-            patch.object(cf_mod, "CoastalSampleCollector", return_value=SimpleNamespace(submit=lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not upload telemetry in shuttle test")))),
             patch.object(cf_mod, "DialogueDetector", return_value=SimpleNamespace(detect=lambda _f: None)),
             patch.object(cf_mod, "segment_open_ocean", return_value=right_oc),
             patch.object(cf_mod, "segment_coastal_scene", side_effect=_seg),

@@ -74,7 +74,12 @@ jobs:
         run: rustup show
       - name: Build and verify release packages
         shell: pwsh
-        run: ./scripts/build.ps1 -Action Package -PnpmStore .build/pnpm-store
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            ./scripts/build.ps1 -Action Package -InstallerMode Skip -PnpmStore .build/pnpm-store
+          } else {
+            ./scripts/build.ps1 -Action Package -InstallerMode Auto -PnpmStore .build/pnpm-store
+          }
       - name: Verify the Windows ZIP and executable
         shell: python {0}
         run: |

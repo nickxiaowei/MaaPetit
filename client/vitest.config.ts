@@ -43,6 +43,8 @@ export default defineConfig({
     ],
   },
   define: {
+    __MAAPETIT_PROJECT_UPDATES_ENABLED__: true,
+    __MAAPETIT_BUILD_GUIDE_URL__: JSON.stringify('https://example.invalid/build'),
     __MXU_VERSION__: JSON.stringify('test'),
   },
   test: {

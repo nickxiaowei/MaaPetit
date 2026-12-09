@@ -209,7 +209,7 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Action Local
 - 运行 `python scripts/release.py check` 或打包流程时，脚本会自动排除 `node_modules`、`target`、`dist`、`__pycache__` 等生成物，并按 `LOCAL_HELPER_PATTERNS` 过滤开发者个人本地 AI 工具目录或临时规则文件（公开给用户使用的 `ai/` 目录除外），在 `.build/source-files.txt` 输出最终纳入校验和公开的文件列表供核对。
 - MaaPetit 自身源码采用 **AGPL-3.0-only** 许可证发布，全文见仓库根目录 `LICENSE`，上游框架（MXU、MaaFramework 等）许可原文保存在 `licenses/`。游戏相关视觉素材与 PP-OCRv6 模型的许可独立于代码许可证，详见 `THIRD_PARTY_NOTICES.md`。
 
-## NSIS 3 传统安装包与静默更新
+## NSIS 3 传统安装包
 
 `./scripts/build.ps1 -Action Package -InstallerMode Required` 要求 NSIS 3，`Auto`（默认）在编译器可用时生成安装器，不可用时明确跳过；`Skip` 仅构建 ZIP。对应 Python 参数为 `python scripts/release.py package --installer auto|required|skip`。
 
@@ -219,4 +219,4 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/build.ps1 -Action Local
 
 安装器使用每用户权限，默认目录为 `%LOCALAPPDATA%\Programs\MaaPetit`；拒绝磁盘根目录、Temp、Program Files 与 Windows 目录。覆盖升级保留 `config/`、`cache/`、`logs/`、`debug/`，卸载默认也保留用户数据（静默 `/S` 不删除用户数据）。安装前须关闭 MaaPetit；安装向导支持简体中文与英文。
 
-自动更新默认每 30 分钟静默检查并下载，可在设置中关闭或选择 15/30/60/360 分钟。顶栏进度环只展示下载状态，就绪后变为下载箭头；点击箭头且无任务运行时才应用并重启。软件内更新始终优先 ZIP/增量补丁，不能把 setup.exe 当成补丁。升级后交互启动显示本次更新日志；首次安装与无人值守自启动不会弹出。
+此 fork 关闭了软件内更新。安装包仅用于手动安装或升级。

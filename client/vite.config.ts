@@ -81,6 +81,7 @@ export default defineConfig(async () => ({
     },
   },
   define: {
+    __MAAPETIT_PROJECT_UPDATES_ENABLED__: false,
     __MXU_VERSION__: JSON.stringify(mxuVersion),
     __MAAPETIT_BUILD_GUIDE_URL__: JSON.stringify(buildGuideUrl()),
   },

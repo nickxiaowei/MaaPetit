@@ -13,6 +13,7 @@ import {
   clearPendingUpdateInfo,
   downloadUpdate,
   FallbackUpdateError,
+  PROJECT_UPDATES_ENABLED,
   getUpdateSavePath,
   installUpdate,
   isActionableGitHubError,
@@ -75,6 +76,7 @@ export function updateStatusTranslationKey(
 
 /** One transport/controller shared by startup, the title bar and settings. */
 export async function startUpdateDownload(info: UpdateInfo | null = useAppStore.getState().updateInfo): Promise<void> {
+  if (!PROJECT_UPDATES_ENABLED) return;
   const state = useAppStore.getState();
   if (
     !isTauri()
@@ -125,6 +127,7 @@ export async function startUpdateDownload(info: UpdateInfo | null = useAppStore.
 }
 
 export async function checkForSilentUpdate(force = false): Promise<void> {
+  if (!PROJECT_UPDATES_ENABLED) return;
   const state = useAppStore.getState(), project = state.projectInterface;
   if (
     !isTauri()
@@ -186,7 +189,7 @@ export function tryAutoInstallUpdate(): Promise<boolean> {
 export async function applyUpdateAndRestart(
   options: { automatic?: boolean } = {},
 ): Promise<boolean> {
-  const automatic = Boolean(options.automatic);
+  if (!PROJECT_UPDATES_ENABLED) return false;  const automatic = Boolean(options.automatic);
   const state = useAppStore.getState();
   const allowedInstallStates: InstallStatus[] = automatic ? ['idle'] : ['idle', 'failed'];
   if (

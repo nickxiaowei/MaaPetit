@@ -192,7 +192,7 @@ def release_notes(version: str, tag: str, sha: str) -> str:
     body = re.sub(r"(\]\()(docs/[^)]+)(\))", lambda m: m[1] + base + m[2] + m[3], body)
     download_notice = (
         "> [!IMPORTANT]\n"
-        f"> **下载指引**：首次使用或手动安装请下载完整包 **`MaaPetit-v{version}-win-x86_64.zip`** 并完整解压到独立文件夹运行。\n"
+        f"> **下载指引**：首次使用或手动安装请下载完整包 **`MaaPetit-v{version}-win-x86_64.zip`** 并完整解压到独立文件夹运行。若附件中有 **`MaaPetit-v{version}-win-x86_64-setup.exe`**，也可双击启动安装向导。\n"
     )
     if os.environ["GITHUB_REPOSITORY"] == UPSTREAM_REPOSITORY:
         download_notice += "> 带 `*.patch.zip`、`*-update.json` 后缀的文件供增量更新客户端使用。\n"
