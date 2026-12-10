@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Target version (e.g. 0.10.0) or bump rule (patch / minor / major). Leave blank to auto-detect.'
+        description: 'Release version or bump rule on the default branch. Leave blank to auto-detect. Ignored on dev.'
         required: false
         default: ''
 
@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'push' && 'package-dev-windows' || 'publish-release' }}
+  group: ${{ github.ref == 'refs/heads/dev' && 'package-dev-windows' || 'publish-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -51,7 +51,7 @@ jobs:
     needs: prepare
     if: >-
       !cancelled() &&
-      ((github.event_name == 'push' && github.ref == 'refs/heads/dev') ||
+      (github.ref == 'refs/heads/dev' ||
        needs.prepare.outputs.should_build == 'true')
     runs-on: windows-2022
     timeout-minutes: 90
@@ -75,7 +75,7 @@ jobs:
       - name: Build and verify release packages
         shell: pwsh
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+          if ($env:GITHUB_REF -eq 'refs/heads/dev') {
             ./scripts/build.ps1 -Action Package -InstallerMode Skip -PnpmStore .build/pnpm-store
           } else {
             ./scripts/build.ps1 -Action Package -InstallerMode Auto -PnpmStore .build/pnpm-store
@@ -134,14 +134,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
       - name: Upload the dev runtime ZIP directly
-        if: github.event_name == 'push'
+        if: github.ref == 'refs/heads/dev'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           path: artifacts/MaaPetit-*-win-x86_64.zip
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev'
         with:
           name: MaaPetit-Windows-x64
           path: artifacts/*
