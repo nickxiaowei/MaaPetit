@@ -350,7 +350,7 @@ export function AddTaskPanel() {
           useAppStore.getState().globalOptionValues,
         );
 
-        log.info(`运行中追加特殊任务 ${specialTask.entry}, pipelineOverride:`, pipelineOverride);
+        log.info(`运行中追加特殊任务 ${specialTask.entry}`);
 
         // 调用 PostTask（使用注册表中的 entry）
         const maaTaskId = await maaService.runTask(
@@ -414,7 +414,7 @@ export function AddTaskPanel() {
           useAppStore.getState().globalOptionValues,
         );
 
-        log.info('运行中追加任务:', task.entry, ', pipelineOverride:', pipelineOverride);
+        log.info('运行中追加任务:', task.entry);
 
         // 调用 PostTask
         const maaTaskId = await maaService.runTask(

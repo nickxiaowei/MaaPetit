@@ -21,7 +21,6 @@ import {
 } from '@/stores/helpers';
 import { maaService } from '@/services/maaService';
 import { buildTaskOptionSummary } from '@/services/telemetryService';
-import { collectPasswordPlaintextsFromRunnableTasks } from '@/utils/passwordOptionValues';
 import clsx from 'clsx';
 import {
   loggers,
@@ -1291,11 +1290,6 @@ export function Toolbar({ showAddPanel, onToggleAddPanel, className }: ToolbarPr
             name: currentControllerName,
             type: projectInterface?.controller.find((c) => c.name === currentControllerName)?.type,
           },
-          collectPasswordPlaintextsFromRunnableTasks(
-            runnableTasks,
-            useAppStore.getState().globalOptionValues,
-            projectInterface?.option ?? {},
-          ),
         );
 
         startedTaskIds.forEach((maaTaskId, index) => {

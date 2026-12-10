@@ -14,7 +14,6 @@ import type {
   InstanceRuntimeInfo,
 } from '@/types/maa';
 import { loggers } from '@/utils/logger';
-import { redactSecretsInText } from '@/utils/passwordOptionValues';
 import { isTauri } from '@/utils/paths';
 import { randomUUID } from '@/utils/randomUUID';
 import i18n from '@/i18n';
@@ -415,8 +414,6 @@ export const maaService = {
       instanceId,
       ', 入口:',
       entry,
-      ', pipelineOverride:',
-      pipelineOverride,
     );
     if (!isTauri()) {
       const result = await apiPost<{ taskIds: number[] }>(
@@ -484,8 +481,6 @@ export const maaService = {
       instanceId,
       ', taskId:',
       taskId,
-      ', override:',
-      pipelineOverride,
     );
     const success = isTauri()
       ? await invoke<boolean>('maa_override_pipeline', {
@@ -550,7 +545,6 @@ export const maaService = {
     tcpCompatMode?: boolean,
     piEnvs?: Record<string, string>,
     controllerInfo?: ControllerTelemetryInfo,
-    logRedactSecrets?: string[],
   ): Promise<number[]> {
     const {
       devMode,
@@ -594,11 +588,7 @@ export const maaService = {
     };
     log.info('启动任务, 实例:', instanceId, ', 任务数:', tasks.length, ', cwd:', cwd || '.');
     tasks.forEach((task, i) => {
-      const override =
-        logRedactSecrets && logRedactSecrets.length > 0
-          ? redactSecretsInText(task.pipeline_override, logRedactSecrets)
-          : task.pipeline_override;
-      log.debug(`  任务[${i}]: entry=${task.entry}, pipelineOverride=${override}`);
+      log.debug(`  任务[${i}]: entry=${task.entry}`);
     });
     if (agentConfigs && agentConfigs.length > 0) {
       log.info(

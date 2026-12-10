@@ -2146,10 +2146,7 @@ pub fn run_task_impl(
             return Err("Tasker not initialized even after rebuild".to_string());
         }
 
-        let job = tasker
-            .post_task(entry, pipeline_override)
-            .map_err(|e| e.to_string())?;
-        let task_id = job.id;
+        let task_id = tasker.post_task(entry, pipeline_override)?;
 
         if !instance.task_ids.contains(&task_id) {
             instance.task_ids.push(task_id);
@@ -2343,9 +2340,7 @@ pub fn override_pipeline_impl(
     let instance = instances.get(instance_id).ok_or("Instance not found")?;
     let tasker = instance.tasker.as_ref().ok_or("Tasker not created")?;
 
-    tasker
-        .override_pipeline(task_id, pipeline_override)
-        .map_err(|e| e.to_string())
+    tasker.override_pipeline(task_id, pipeline_override)
 }
 
 /// 覆盖已提交任务的 Pipeline 配置（用于运行中修改尚未执行的任务选项）

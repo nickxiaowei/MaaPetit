@@ -1427,19 +1427,19 @@ pub async fn start_tasks_impl(
                 task.pipeline_override.len()
             );
             match tasker.post_task(&task.entry, &task.pipeline_override) {
-                Ok(job) => {
-                    info!("[start_tasks] post_task returned task_id: {}", job.id);
-                    task_id_pairs.push((job.id, task.selected_task_id.clone()));
+                Ok(task_id) => {
+                    info!("[start_tasks] post_task returned task_id: {}", task_id);
+                    task_id_pairs.push((task_id, task.selected_task_id.clone()));
                     // 立即登记，保证回调不会先于状态
                     let state = &mut instance.task_run_state;
-                    state.pending_task_ids.push(job.id);
+                    state.pending_task_ids.push(task_id);
                     if let Some(sel_id) = &task.selected_task_id {
-                        state.mappings.insert(job.id, sel_id.clone());
+                        state.mappings.insert(task_id, sel_id.clone());
                         state.statuses.insert(sel_id.clone(), "pending".to_string());
                     }
                     if let Some(posting) = telemetry_posting.as_mut() {
                         posting.register(
-                            job.id,
+                            task_id,
                             super::telemetry::TaskMeta {
                                 // 缺少 interface 任务名时退回 entry，保证 Span 有可读的名字
                                 name: task.task_name.clone().unwrap_or_else(|| task.entry.clone()),
@@ -1449,7 +1449,7 @@ pub async fn start_tasks_impl(
                     }
                     debug!(
                         "[start_tasks] Task {} submitted successfully, task_id: {}",
-                        idx, job.id
+                        idx, task_id
                     );
                 }
                 Err(_e) => {

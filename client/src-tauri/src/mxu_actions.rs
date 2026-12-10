@@ -314,59 +314,206 @@ fn mxu_launch_action_fn(
 /// MXU_WEBHOOK 动作名称常量
 const MXU_WEBHOOK_ACTION: &str = "MXU_WEBHOOK_ACTION";
 
-/// MXU_WEBHOOK custom action 回调函数
-/// 从 custom_action_param 中读取 url，执行 HTTP GET 请求
+// The SDK logs pipeline overrides and custom action parameters. Keep webhook
+// URLs in memory and send it only an opaque reference.
+pub(crate) mod webhook_urls {
+    use serde_json::{json, Value};
+    use std::collections::{HashMap, HashSet};
+    use std::sync::{LazyLock, Mutex};
+
+    static URLS: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(Mutex::default);
+
+    pub(crate) struct WebhookUrl(String);
+
+    impl Drop for WebhookUrl {
+        fn drop(&mut self) {
+            URLS.lock().unwrap_or_else(|err| err.into_inner()).remove(&self.0);
+        }
+    }
+
+    pub(super) fn resolve(reference: &str) -> Option<String> {
+        URLS.lock().ok()?.get(reference).cloned()
+    }
+
+    pub(crate) fn protect(pipeline: &str) -> Result<(std::borrow::Cow<'_, str>, Vec<WebhookUrl>), String> {
+        let Ok(mut parsed) = serde_json::from_str::<Value>(pipeline) else {
+            if pipeline.contains("MXU_WEBHOOK") {
+                return Err("Invalid Webhook pipeline JSON".into());
+            }
+            return Ok((pipeline.into(), Vec::new()));
+        };
+        let overrides = match &mut parsed {
+            Value::Array(overrides) => overrides.as_mut_slice(),
+            other => std::slice::from_mut(other),
+        };
+        let mut names = HashSet::from(["MXU_WEBHOOK".to_string()]);
+        for layer in overrides.iter().filter_map(Value::as_object) {
+            for (name, node) in layer {
+                if node.get("custom_action").and_then(Value::as_str) == Some(super::MXU_WEBHOOK_ACTION)
+                    || node.pointer("/action/param/custom_action").and_then(Value::as_str) == Some(super::MXU_WEBHOOK_ACTION)
+                {
+                    names.insert(name.clone());
+                }
+            }
+        }
+
+        let mut urls = Vec::new();
+        let mut changed = false;
+        for layer in overrides.iter_mut().filter_map(Value::as_object_mut) {
+            for (name, node) in layer {
+                if !names.contains(name) {
+                    continue;
+                }
+                if let Some(param) = node.get_mut("custom_action_param") {
+                    protect_param(param, &mut urls)?;
+                    changed = true;
+                }
+                if let Some(param) = node.pointer_mut("/action/param/custom_action_param") {
+                    protect_param(param, &mut urls)?;
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            return Ok((pipeline.into(), urls));
+        }
+        Ok((parsed.to_string().into(), urls))
+    }
+
+    fn protect_param(param: &mut Value, urls: &mut Vec<WebhookUrl>) -> Result<(), String> {
+        let decoded = param.as_str().and_then(|text| serde_json::from_str::<Value>(text).ok());
+        let url = decoded.as_ref().unwrap_or(param).get("url").and_then(Value::as_str);
+        let Some(url) = url.filter(|url| !url.trim().is_empty()) else {
+            *param = json!({});
+            return Ok(());
+        };
+        let mut bytes = [0; 16];
+        getrandom::getrandom(&mut bytes).map_err(|_| "Could not protect Webhook URL")?;
+        let reference = format!("{:032x}", u128::from_le_bytes(bytes));
+        URLS.lock().map_err(|_| "Could not protect Webhook URL")?
+            .insert(reference.clone(), url.to_owned());
+        *param = json!({ "url_ref": reference });
+        urls.push(WebhookUrl(reference));
+        Ok(())
+    }
+}
+
+/// Execute an HTTP GET for the Webhook reference supplied by the task host.
 fn mxu_webhook_action_fn(
     _ctx: &maa_framework::context::Context,
     args: &maa_framework::custom::ActionArgs,
 ) -> bool {
-    let param_str = args.param;
-    info!("[MXU_WEBHOOK] Received param: {}", param_str);
-
-    let json: serde_json::Value = match serde_json::from_str(param_str) {
-        Ok(v) => v,
-        Err(e) => {
-            warn!("[MXU_WEBHOOK] Failed to parse param JSON: {}", e);
-            return false;
-        }
+    let Ok(json) = serde_json::from_str::<serde_json::Value>(args.param) else {
+        warn!("[MXU_WEBHOOK] Invalid parameter JSON");
+        return false;
+    };
+    let Some(url) = json.get("url_ref").and_then(serde_json::Value::as_str)
+        .and_then(webhook_urls::resolve) else {
+        warn!("[MXU_WEBHOOK] Missing or expired URL reference");
+        return false;
     };
 
-    let url = match json.get("url").and_then(|v| v.as_str()) {
-        Some(u) if !u.trim().is_empty() => u.to_string(),
-        _ => {
-            warn!("[MXU_WEBHOOK] Missing or empty 'url' parameter");
-            return false;
-        }
-    };
+    send_legacy_webhook(&url)
+}
 
-    info!("[MXU_WEBHOOK] Sending GET request to: {}", url);
-
+fn send_legacy_webhook(url: &str) -> bool {
     let client = match reqwest::blocking::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
     {
-        Ok(c) => c,
-        Err(e) => {
-            log::error!("[MXU_WEBHOOK] Failed to build HTTP client: {}", e);
+        Ok(client) => client,
+        Err(_) => {
+            log::error!("[MXU_WEBHOOK] Failed to build HTTP client");
             return false;
         }
     };
 
-    match client.get(&url).send() {
-        Ok(resp) => {
-            let status = resp.status();
-            info!("[MXU_WEBHOOK] Response status: {}", status);
+    match client.get(url).send() {
+        Ok(response) => {
+            let status = response.status();
             if status.is_success() {
-                true
+                info!("[MXU_WEBHOOK] Response status: {}", status.as_u16());
             } else {
-                warn!("[MXU_WEBHOOK] Non-success status code: {}", status);
-                true // 仍然返回成功，只要请求发出去了
+                warn!("[MXU_WEBHOOK] Non-success status code: {}", status.as_u16());
             }
+            // Preserve the legacy task result when the server returns an HTTP error.
+            true
         }
-        Err(e) => {
-            log::error!("[MXU_WEBHOOK] Request failed: {}", e);
+        Err(error) => {
+            log::error!(
+                "[MXU_WEBHOOK] Request failed (timeout={}, connection={})",
+                error.is_timeout(),
+                error.is_connect(),
+            );
             false
         }
+    }
+}
+
+#[cfg(test)]
+mod legacy_webhook_tests {
+    use super::{send_legacy_webhook, webhook_urls};
+    use serde_json::{json, Value};
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
+    #[test]
+    fn pipeline_passes_only_a_reference_that_expires_with_its_lease() {
+        let url = "https://example.invalid/private-key?token=secret";
+        let input = json!([
+            { "custom_node": { "custom_action": "MXU_WEBHOOK_ACTION", "action": "Custom" } },
+            { "custom_node": { "custom_action_param": { "url": url } },
+              "ordinary_node": { "custom_action_param": { "url": "unchanged" } } }
+        ]);
+        let raw = input.to_string();
+        let (protected, leases) = webhook_urls::protect(&raw).unwrap();
+        assert!(!protected.contains("private-key") && !protected.contains("secret"));
+        let output: Value = serde_json::from_str(&protected).unwrap();
+        let reference = output[1]["custom_node"]["custom_action_param"]["url_ref"].as_str().unwrap();
+        assert_eq!(output[1]["ordinary_node"], input[1]["ordinary_node"]);
+        assert_eq!(webhook_urls::resolve(reference).as_deref(), Some(url));
+        drop(leases);
+        assert!(webhook_urls::resolve(reference).is_none());
+    }
+
+    #[test]
+    fn legacy_node_redacts_malformed_params_and_supports_single_object_overrides() {
+        let input = r#"{"MXU_WEBHOOK":{"custom_action_param":"bad JSON with a private token"}}"#;
+        let (protected, leases) = webhook_urls::protect(input).unwrap();
+        assert_eq!(protected, r#"{"MXU_WEBHOOK":{"custom_action_param":{}}}"#);
+        assert!(leases.is_empty());
+
+        let url = "https://example.invalid/private-key";
+        let args = json!({ "url": url }).to_string();
+        let input = json!({ "MXU_WEBHOOK": { "custom_action_param": args } }).to_string();
+        let (protected, _leases) = webhook_urls::protect(&input).unwrap();
+        let output: Value = serde_json::from_str(&protected).unwrap();
+        let reference = output["MXU_WEBHOOK"]["custom_action_param"]["url_ref"].as_str().unwrap();
+        assert_eq!(webhook_urls::resolve(reference).as_deref(), Some(url));
+        assert!(!protected.contains(url));
+    }
+
+    #[test]
+    fn legacy_webhook_sends_original_path_and_preserves_http_error_result() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/test/key?token=fixture", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            let mut request_line = String::new();
+            let mut reader = BufReader::new(&mut stream);
+            reader.read_line(&mut request_line).unwrap();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+            }
+            stream.write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            request_line
+        });
+        assert!(send_legacy_webhook(&url));
+        assert_eq!(server.join().unwrap(), "GET /test/key?token=fixture HTTP/1.1\r\n");
     }
 }
 

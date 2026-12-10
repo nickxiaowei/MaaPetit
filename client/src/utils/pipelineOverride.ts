@@ -493,12 +493,9 @@ const collectOptionOverrides = (
 
     try {
       overrides.push(JSON.parse(overrideStr));
-    } catch (e) {
-      loggers.task.warn('解析选项覆盖失败:', {
-        errorMessage: e instanceof Error ? e.message : String(e),
-        errorStack: e instanceof Error ? e.stack : undefined,
-        overrideStr,
-      });
+    } catch {
+      // JSON parse errors can echo substituted option values.
+      loggers.task.warn('解析选项覆盖失败:', optionKey);
     }
   }
 };

@@ -2,12 +2,8 @@ import type {
   InputItem,
   OptionDefinition,
   OptionValue,
-  SelectedTask,
-  TaskItem,
 } from '@/types/interface';
 import { buildInputSecretKey, decryptSecret, encryptSecret } from '@/utils/secretCrypto';
-
-const REDACTED = '***';
 
 export function isPasswordInput(input: InputItem): boolean {
   return input.password === true;
@@ -100,79 +96,4 @@ export function encryptPasswordOptionValues(
     };
   }
   return result;
-}
-
-/** 收集 optionValues 中所有 password 字段的明文，供日志脱敏。 */
-export function collectPasswordPlaintexts(
-  optionValues: Record<string, OptionValue>,
-  allOptions: Record<string, OptionDefinition>,
-): string[] {
-  const secrets: string[] = [];
-  for (const [optionKey, value] of Object.entries(optionValues)) {
-    if (value.type !== 'input') continue;
-    const optionDef = getInputOptionDef(optionKey, allOptions);
-    if (!optionDef) continue;
-    for (const input of optionDef.inputs) {
-      if (!isPasswordInput(input)) continue;
-      const plain = value.values[input.name];
-      if (plain) secrets.push(plain);
-    }
-  }
-  return secrets;
-}
-
-export function redactSecretsInText(text: string, secrets: string[]): string {
-  if (!text || secrets.length === 0) return text;
-  let result = text;
-  const sorted = [...secrets].sort((a, b) => b.length - a.length);
-  for (const secret of sorted) {
-    if (secret.length > 0) {
-      result = result.split(secret).join(REDACTED);
-    }
-  }
-  return result;
-}
-
-/** 从任务定义收集该任务相关的 password 明文（含 globalOptionValues）。 */
-export function collectTaskPasswordPlaintexts(
-  taskDef: TaskItem | undefined,
-  taskOptionValues: Record<string, OptionValue>,
-  globalOptionValues: Record<string, OptionValue>,
-  allOptions: Record<string, OptionDefinition>,
-): string[] {
-  const keys = new Set<string>([
-    ...(taskDef?.option ?? []),
-    ...Object.keys(allOptions).filter((k) => allOptions[k]?.type === 'input'),
-  ]);
-  const merged: Record<string, OptionValue> = {};
-  for (const key of keys) {
-    const v = taskOptionValues[key] ?? globalOptionValues[key];
-    if (v) merged[key] = v;
-  }
-  return collectPasswordPlaintexts(merged, allOptions);
-}
-
-/** 批量启动任务前收集所有 password 明文，供日志脱敏。 */
-export function collectPasswordPlaintextsFromRunnableTasks(
-  batchTasks: Array<{
-    selectedTask: SelectedTask;
-    taskDef: TaskItem;
-    specialTask?: { optionDefs?: Record<string, OptionDefinition> };
-  }>,
-  globalOptionValues: Record<string, OptionValue>,
-  defaultAllOptions: Record<string, OptionDefinition>,
-): string[] {
-  const secrets = new Set<string>();
-  for (const { selectedTask, taskDef, specialTask } of batchTasks) {
-    const allOptions = specialTask?.optionDefs ?? defaultAllOptions;
-    for (const plain of collectTaskPasswordPlaintexts(
-      taskDef,
-      selectedTask.optionValues,
-      globalOptionValues,
-      allOptions,
-    )) {
-      if (plain) secrets.add(plain);
-    }
-  }
-  return [...secrets];
 }

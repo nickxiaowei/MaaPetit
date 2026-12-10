@@ -101,6 +101,9 @@ pub fn handle_task_callback(
             }
             (false, selected_id)
         } else {
+            if let Some(tasker) = &instance.tasker {
+                tasker.release_webhook_urls(task_id);
+            }
             // 任务成功或失败
             let status_str = if is_succeeded { "succeeded" } else { "failed" };
             if let Some(selected_id) = state.mappings.get(&task_id).cloned() {

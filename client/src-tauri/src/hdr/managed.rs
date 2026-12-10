@@ -1,5 +1,6 @@
 //! 跨平台统一控制器句柄：默认零开销包装原生 `Controller`，Windows HDR 代理启用时持有 `HdrControllerHandle`。
 
+use crate::mxu_actions::webhook_urls::{self, WebhookUrl};
 use maa_framework::agent_client::AgentClient;
 use maa_framework::buffer::MaaImageBuffer;
 use maa_framework::common::{MaaId, MaaStatus};
@@ -7,9 +8,9 @@ use maa_framework::controller::Controller;
 use maa_framework::resource::Resource;
 use maa_framework::sys;
 use maa_framework::tasker::Tasker;
+use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
-#[cfg(windows)]
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// 按字段声明顺序析构的 RAII 组合守卫：`handle` 声明在前、`_controller` 声明在后，
 /// Rust 保证 `handle`（C++ `Tasker` / `AgentClient`）严格先于最后一个 `ManagedController` 释放。
@@ -21,18 +22,59 @@ struct ControllerBound<H, G = ManagedController> {
 
 /// 绑定了 `ManagedController` 生命周期守卫的 `Tasker`，杜绝 `HdrCustomController` UAF。
 #[derive(Clone)]
-pub struct BoundTasker(ControllerBound<Tasker>);
+pub struct BoundTasker {
+    tasker: ControllerBound<Tasker>,
+    webhook_urls: Arc<Mutex<HashMap<MaaId, Vec<WebhookUrl>>>>,
+}
 
 impl BoundTasker {
     pub fn new(tasker: Tasker, controller: ManagedController) -> Self {
-        Self(ControllerBound {
-            handle: tasker,
-            _controller: controller,
-        })
+        Self {
+            tasker: ControllerBound { handle: tasker, _controller: controller },
+            webhook_urls: Arc::default(),
+        }
+    }
+
+    pub fn post_task(&self, entry: &str, pipeline: &str) -> Result<MaaId, String> {
+        if !self.running() {
+            // Canceled pending tasks may not emit a terminal event.
+            self.webhook_urls.lock().unwrap_or_else(|err| err.into_inner()).clear();
+        }
+        let (pipeline, urls) = webhook_urls::protect(pipeline)?;
+        let job = self.inner().post_task(entry, &pipeline).map_err(|err| err.to_string())?;
+        self.retain_webhook_urls(job.id, urls);
+        Ok(job.id)
+    }
+
+    pub fn override_pipeline(&self, task_id: MaaId, pipeline: &str) -> Result<bool, String> {
+        let (pipeline, urls) = webhook_urls::protect(pipeline)?;
+        let applied = self.inner().override_pipeline(task_id, &pipeline).map_err(|err| err.to_string())?;
+        if applied {
+            self.retain_webhook_urls(task_id, urls);
+        }
+        Ok(applied)
+    }
+
+    fn retain_webhook_urls(&self, task_id: MaaId, urls: Vec<WebhookUrl>) {
+        if !urls.is_empty() {
+            self.webhook_urls
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .entry(task_id)
+                .or_default()
+                .extend(urls);
+        }
+    }
+
+    pub fn release_webhook_urls(&self, task_id: MaaId) {
+        self.webhook_urls
+            .lock()
+            .unwrap_or_else(|err| err.into_inner())
+            .remove(&task_id);
     }
 
     pub fn inner(&self) -> &Tasker {
-        &self.0.handle
+        &self.tasker.handle
     }
 }
 
@@ -40,7 +82,7 @@ impl Deref for BoundTasker {
     type Target = Tasker;
 
     fn deref(&self) -> &Self::Target {
-        &self.0.handle
+        self.inner()
     }
 }
 
