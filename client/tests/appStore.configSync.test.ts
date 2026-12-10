@@ -439,7 +439,7 @@ describe('multi-client config sync stability (WebUI + Desktop)', () => {
     };
 
     // Edit -> debounce fires, clearing saveTimeout while saveConfig is still in flight.
-    useAppStore.getState().setWebServerPort(18080);
+    useAppStore.getState().setTheme('light');
     await vi.advanceTimersByTimeAsync(500);
     await firstSaveStartedPromise;
 

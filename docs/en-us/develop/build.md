@@ -15,7 +15,7 @@ This guide covers setting up a Windows x64 build machine, compiling the Tauri de
 
 ## Linux Development & Runtime (Experimental)
 
-Linux supports compiling and running the Tauri 2 (`WebKitGTK`) desktop client, connecting Linux controllers, and executing Python Agent tasks. Linux release archives and CI packaging are not yet generated, and `scripts/build.ps1` for Windows remains unchanged.
+Linux supports compiling and running the Tauri 2 (`WebKitGTK`) desktop client, connecting Linux controllers, and executing Python Agent tasks. The **Build Linux x86_64** workflow can produce a portable tar.gz.
 
 ### System dependencies
 
@@ -70,7 +70,7 @@ MAAFW_LINUX_DIR=/path/to/MAA-linux-x86_64-v5.14.2 scripts/linux-dev.sh run
 
 `run` does not require Node.js or pnpm:
 
-- Copies the selected client binary to `.build/linux-dev/mxu`, copies all `.so*` files from `libMaaFramework.so`'s directory (including `libMaaToolkit.so`, `libMaaAgentClient.so`, `libMaaLinuxControlUnit.so`, `libonnxruntime.so.1`, and runtime dependencies) into `.build/linux-dev/maafw/`, and symlinks the repository's `interface.json`, `options/`, `tasks/`, `resource/`, `agent/`, and `ai/`.
+- Copies the selected client binary to `.build/linux-dev/mxu`, copies all `.so*` files from `libMaaFramework.so`'s directory (including `libMaaToolkit.so`, `libMaaAgentClient.so`, `libMaaLinuxControlUnit.so`, `libonnxruntime.so.1`, and runtime dependencies) into `.build/linux-dev/maafw/`, and symlinks the repository's `interface.json`, `options/`, `tasks/`, `resource/`, and `ai/`. The Python Agent is installed into the local environment by `uv sync`.
 - Automatically exports `MAAFW_BINARY_PATH=.build/linux-dev/maafw`. When `MAAPETIT_PYTHON` is unset and `.venv/bin/python3` exists, it also exports `MAAPETIT_PYTHON` automatically (you can override it manually; otherwise the Rust host probes `cwd/python/bin/python3`, `.venv`, and `python3` on `PATH`).
 - Writes configuration and logs into `.build/linux-dev/config/` and `.build/linux-dev/debug/`, keeping the repository root clean.
 
@@ -87,7 +87,7 @@ The output is `client/src-tauri/target/release/mxu`.
 
 ### Known limitations and troubleshooting
 
-- No Linux release packages are produced yet; `Start Game` and `Close Game` remain Windows-only and are hidden in Linux task lists.
+- `Start Game` and `Close Game` are hidden in Linux task lists. Redeem codes manually in the game on Linux.
 - GNOME hides tray icons by default; install and enable the AppIndicator/KStatusNotifierItem extension. A failed tray init is only logged and does not affect the main window.
 - If WebKitGTK shows a blank window under Wayland, retry with `WEBKIT_DISABLE_DMABUF_RENDERER=1 MAAFW_LINUX_DIR=... scripts/linux-dev.sh run`.
 - If `libMaaFramework.so` is present on disk but fails to load (`dlopen`), verify the `MAAFW_LINUX_DIR` extraction is complete; the UI itself still opens. However, in release builds, if `libMaaFramework.so` is missing altogether, the install-integrity check displays a blocking modal.

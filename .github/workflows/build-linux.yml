@@ -26,7 +26,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
@@ -44,7 +44,7 @@ jobs:
             pkg-config \
             libgl1
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -55,7 +55,7 @@ jobs:
           uv python install --managed-python "$py_ver"
           uv python find --managed-python "$py_ver"
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
 
@@ -72,7 +72,7 @@ jobs:
           echo "version=$pnpm_ver" >> "$GITHUB_OUTPUT"
 
       - name: Restore pnpm store cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: .build/pnpm-store
           key: pnpm-store-v2-${{ runner.os }}-${{ hashFiles('client/pnpm-lock.yaml') }}
@@ -80,7 +80,7 @@ jobs:
             pnpm-store-v2-${{ runner.os }}-
 
       - name: Restore pnpm CLI tool cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: .build/build-tools
           key: pnpm-tools-v1-${{ runner.os }}-${{ steps.pnpm-ver.outputs.version }}
@@ -100,14 +100,14 @@ jobs:
         run: rustup show
 
       - name: Restore Rust compilation cache
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: client/src-tauri
           prefix-key: v1-rust-linux-release
           cache-on-failure: false
 
       - name: Restore Linux MaaFramework download cache
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: .build/downloads
           key: linux-maafw-v1-${{ hashFiles('uv.lock', 'scripts/package_linux.py') }}
@@ -125,7 +125,7 @@ jobs:
           uv run --no-project python scripts/package_linux.py package
           ls -lh artifacts/
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: MaaPetit-Linux-x86_64
           path: artifacts/MaaPetit-*-linux-x86_64.tar.gz*
@@ -143,7 +143,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: MaaPetit-Linux-x86_64
           path: artifacts

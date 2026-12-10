@@ -183,10 +183,6 @@ const fn default_sample_rate() -> f32 {
     1.0
 }
 
-const fn default_true() -> bool {
-    true
-}
-
 fn sync_feature_flags(enabled: bool, route_enabled: bool) {
     DIAGNOSTICS_ENABLED.store(enabled, Ordering::SeqCst);
     ROUTE_TELEMETRY_ENABLED.store(route_enabled, Ordering::SeqCst);

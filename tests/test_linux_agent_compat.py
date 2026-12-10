@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from maapetit.agent import client_config
 from maapetit.agent import task_control as tc_mod
@@ -300,65 +300,22 @@ class WindowsOnlyFeatureDowngradeTests(unittest.TestCase):
         with mouse_guard.guarded_borrowed_cursor(10, 10) as lease:
             self.assertFalse(lease)
 
-    def test_claim_tasks_falls_back_to_post_input_text(self) -> None:
-        import numpy as np
+    def test_redeem_codes_refuses_to_send_codes_through_the_linux_controller(self) -> None:
         from maapetit.agent.action import claim_tasks
 
-        self.assertIsNone(claim_tasks._get_clipboard_text())
-        self.assertFalse(claim_tasks._set_clipboard_text("code"))
-
-        typed: list[str] = []
-
-        class FakeRuntime:
-            stopped = False
-
-            def __init__(self, *_args, **_kwargs) -> None:
-                self.controller = SimpleNamespace(
-                    post_input_text=lambda text: typed.append(text) or _Job()
-                )
-
-            def log(self, *_args, **_kwargs) -> None:
-                pass
-
-            def capture(self, **_kwargs):
-                return np.zeros((720, 1280, 3), dtype=np.uint8)
-
-            def find_text(self, keys, **_kwargs):
-                keys = (keys,) if isinstance(keys, str) else tuple(keys)
-                if "请输入兑换码" in keys or "兑换提示" in keys:
-                    return SimpleNamespace(box=(0, 0, 10, 10))
-                return None
-
-            def click(self, *_args, **_kwargs) -> None:
-                pass
-
-            def click_text(self, *_args, **_kwargs):
-                return None
-
-            def wait_for_text(self, *_args, **_kwargs):
-                return SimpleNamespace(box=(0, 0, 10, 10))
-
-            def ocr(self, **_kwargs):
-                return [SimpleNamespace(text="兑换成功")]
-
-            def sleep(self, _seconds) -> None:
-                pass
-
-        argv = SimpleNamespace(
-            custom_action_param="{}",
-            node_name="maapetit.redeem_codes",
-            task_detail=SimpleNamespace(task_id=1),
-        )
+        runtime = Mock()
+        runtime._foreground_input.return_value.supports_background_window_messages = False
+        argv = SimpleNamespace(custom_action_param='{"use_builtin": false, "codes": "CODE"}')
         with (
-            patch.object(claim_tasks, "Runtime", FakeRuntime),
-            patch.object(claim_tasks, "_load_builtin_redeem_codes", return_value=["CODE"]),
+            patch.object(claim_tasks, "Runtime", return_value=runtime),
+            patch.object(claim_tasks, "confirmed_game_uid", return_value=None),
             patch.object(claim_tasks, "_load_done_redeem_codes", return_value=set()),
-            patch.object(claim_tasks, "_wait_redeem_submit_ready"),
-            patch.object(claim_tasks, "_mark_redeem_code_done"),
-            patch.object(claim_tasks, "_finish_phone_subpage"),
         ):
-            self.assertTrue(claim_tasks.RedeemCodesAction().run(object(), argv))
-        self.assertEqual(typed, ["CODE"])
+            action = claim_tasks.RedeemCodesAction()
+            self.assertFalse(action.run.__wrapped__(action, None, argv))
+        runtime.controller.post_input_text.assert_not_called()
+        runtime.click.assert_not_called()
+        runtime.log.assert_called_once_with("当前控制器不支持安全输入兑换码，请在游戏中手动兑换。")
 
     def test_close_game_reports_unsupported_platform(self) -> None:
         from maapetit.agent.action import close_game

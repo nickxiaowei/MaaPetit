@@ -6,11 +6,7 @@ from unittest.mock import Mock, call, patch
 
 import numpy as np
 
-from tests._support import ensure_runtime_stubs
-
-ensure_runtime_stubs()
-
-from action import claim_tasks
+from maapetit.agent.action import claim_tasks
 
 
 class RedeemInputTests(unittest.TestCase):

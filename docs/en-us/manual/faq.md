@@ -65,7 +65,7 @@ MaaPetit's source and build workflows are public on GitHub. If antivirus softwar
   ls -la /run/user/$(id -u)/gamescope*
   pw-cli list-objects Node | grep -i gamescope
   ```
-- **Tasks fail to spawn the Python Agent**: Run `uv sync` in the repository root (or set `MAAPETIT_PYTHON` to a Python 3.12 interpreter with `maafw`, `numpy`, `opencv-python`, and `scipy`), and launch via `MAAFW_LINUX_DIR=... scripts/linux-dev.sh run` so `MAAFW_BINARY_PATH` and `LD_LIBRARY_PATH` are exported. See [Build & Packaging](../develop/build.md#linux-development--runtime-experimental).
+- **Tasks fail to spawn the Python Agent**: Run `uv sync` in the repository root (or set `MAAPETIT_PYTHON` to a Python 3.12 interpreter with `maafw`, `numpy`, and `opencv-python`), and launch via `MAAFW_LINUX_DIR=... scripts/linux-dev.sh run` so `MAAFW_BINARY_PATH` and `LD_LIBRARY_PATH` are exported. See [Build & Packaging](../develop/build.md#linux-development--runtime-experimental).
 - **`Start Game` and `Close Game` do not appear**: Both rely on Windows launcher paths and Win32 process APIs and are hidden on Linux by design; launch and close the game through your community launcher.
 
 ## Reporting Bugs & Exporting Diagnostic Logs

@@ -81,7 +81,7 @@ jobs:
             ./scripts/build.ps1 -Action Package -InstallerMode Auto -PnpmStore .build/pnpm-store
           }
       - name: Verify the Windows ZIP and executable
-        shell: python {0}
+        shell: uv run --no-project python {0}
         run: |
           from collections import Counter
           import hashlib

@@ -189,7 +189,8 @@ export function tryAutoInstallUpdate(): Promise<boolean> {
 export async function applyUpdateAndRestart(
   options: { automatic?: boolean } = {},
 ): Promise<boolean> {
-  if (!PROJECT_UPDATES_ENABLED) return false;  const automatic = Boolean(options.automatic);
+  if (!PROJECT_UPDATES_ENABLED) return false;
+  const automatic = Boolean(options.automatic);
   const state = useAppStore.getState();
   const allowedInstallStates: InstallStatus[] = automatic ? ['idle'] : ['idle', 'failed'];
   if (

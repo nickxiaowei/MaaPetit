@@ -321,29 +321,43 @@ def install_runtime_wheels(output: Path, python_version: str):
 
 def verify_runtime(output: Path):
     output = output.resolve()
+    uv_lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {package["name"]: package for package in uv_lock["package"]}
+    runtime_versions = {
+        dependency["name"]: packages[dependency["name"]]["version"]
+        for dependency in packages["maapetit"]["dependencies"]
+    }
+    expected = json.dumps({"python": pinned_python_version(), "packages": runtime_versions})
     # Importing main registers actions/recognitions; it does not start the socket server or control the game.
     check = """
-import pathlib
+import importlib.metadata, json, pathlib, sys
 import cv2, numpy, strenum
+from maa.library import Library
 from maa.resource import Resource
 from maa.tasker import Tasker
+expected = json.loads(sys.argv[1])
+assert '.'.join(map(str, sys.version_info[:3])) == expected['python']
+for package, version in expected['packages'].items():
+    actual = importlib.metadata.version(package).lstrip('v')
+    assert actual == version, (package, actual, version)
+assert Library.version().lstrip('v') == expected['packages']['maafw'], Library.version()
 root = pathlib.Path.cwd()
 Tasker.set_log_dir(str(root / 'debug'))
 resource = Resource()
 resource.use_cpu()
 job = resource.post_bundle(root / 'resource').wait()
 assert job.succeeded and resource.loaded, 'MaaFramework resource loading failed'
-print('Runtime verified: native imports, OCR and pipeline resource loading.')
+print('Runtime verified: pinned dependency versions, OCR and pipeline resource loading.')
 """
     env = os.environ.copy()
     env["MAAFW_BINARY_PATH"] = str(output / "maafw")
     env["PYTHONUTF8"] = "1"
-    checks = [check,
-              "import maapetit.agent.main, maapetit.mcp; "
-              "print('Agent imports and action/recognition registrations verified.')"]
+    checks = [(check, [expected]),
+              ("import maapetit.agent.main, maapetit.mcp; "
+               "print('Agent imports and action/recognition registrations verified.')", [])]
     # Resource/client and agent/server bindings require separate native library contexts.
-    for code in checks:
-        result = subprocess.run([str(output / "python/python.exe"), "-B", "-c", code],
+    for code, arguments in checks:
+        result = subprocess.run([str(output / "python/python.exe"), "-B", "-c", code, *arguments],
                                 cwd=output, env=env, timeout=180)
         if result.returncode:
             raise RuntimeError(f"Runtime verification failed with exit code {result.returncode}; see output above")

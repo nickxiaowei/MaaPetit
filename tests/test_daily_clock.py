@@ -42,7 +42,6 @@ class TestGameAccountHistory(unittest.TestCase):
         self.enterContext(patch.object(account_state, "ACCOUNT_DIR", self.account_dir))
 
     def test_uid_requires_the_same_labeled_value_in_two_live_frames(self):
-        ensure_runtime_stubs()
 
         def recognize(*text):
             runtime = SimpleNamespace(
@@ -89,8 +88,7 @@ class TestGameAccountHistory(unittest.TestCase):
         self.assertEqual(index["active_game_account"], f"CN:{SECOND_UID}")
 
     def test_redeem_history_is_scoped_and_preserved_alongside_daily_state(self):
-        ensure_runtime_stubs()
-        from action.claim_tasks import _load_done_redeem_codes, _store_done_redeem_codes
+        from maapetit.agent.action.claim_tasks import _load_done_redeem_codes, _store_done_redeem_codes
 
         write_json(self.legacy_path, {"accounts": {
             "default": {"redeemed_codes": ["SHARED"]},
@@ -107,8 +105,7 @@ class TestGameAccountHistory(unittest.TestCase):
         self.assertTrue(is_module_completed_today("vip_card", GAME_DAY, uid=FIRST_UID))
 
     def test_daily_action_runs_when_only_the_shared_history_says_complete(self):
-        ensure_runtime_stubs()
-        from action import daily_tasks
+        from maapetit.agent.action import daily_tasks
 
         write_json(self.legacy_path, {"accounts": {"default": {
             "daily_progress": {GAME_DAY: {"vip_card": {"status": "done"}}},

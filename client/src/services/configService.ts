@@ -260,6 +260,31 @@ export async function loadConfig(basePath: string, projectName?: string): Promis
   return defaultConfig;
 }
 
+async function writeConfigFile(configPath: string, config: MxuConfig): Promise<void> {
+  const { exists, remove, rename, writeTextFile } = await import('@tauri-apps/plugin-fs');
+  const content = JSON.stringify(config, null, 2);
+  // 原子写：先写到唯一临时文件，再 rename 覆盖正式文件。
+  // 这样即使进程在写入中途被杀（典型场景：自动更新后 Tauri relaunch
+  // 触发 beforeunload，writeTextFile 已经把目标文件截断为 0 字节但内容还没
+  // 落盘），目标文件也只会停留在上一份完整内容，不会出现空 / 损坏的
+  // mxu-{projectName}.json。
+  const tempPath = `${configPath}.${Date.now()}-${++_tempSaveSeq}.tmp`;
+  try {
+    await writeTextFile(tempPath, content);
+    await rename(tempPath, configPath);
+  } catch (err) {
+    // 写入或重命名失败时清理半成品 .tmp，避免遗留垃圾
+    try {
+      if (await exists(tempPath)) {
+        await remove(tempPath);
+      }
+    } catch (cleanupErr) {
+      log.debug('清理临时配置文件失败（忽略）:', cleanupErr);
+    }
+    throw err;
+  }
+}
+
 /**
  * 保存配置到文件（同一目标路径自动串行化，避免并发保存互踩临时文件或旧快照反盖新配置）
  * @param basePath 基础路径（exe 所在目录）
@@ -354,27 +379,7 @@ async function saveConfigInternal(
     // 启动和凭据变更时也会主动清理历史备份，无需每次保存都扫描备份目录。
     await rollingBackup(basePath, projectName);
 
-    const content = JSON.stringify(config, null, 2);
-    // 原子写：先写到唯一临时文件，再 rename 覆盖正式文件。
-    // 这样即使进程在写入中途被杀（典型场景：自动更新后 Tauri relaunch
-    // 触发 beforeunload，writeTextFile 已经把目标文件截断为 0 字节但内容还没
-    // 落盘），目标文件也只会停留在上一份完整内容，不会出现空 / 损坏的
-    // mxu-{projectName}.json。
-    const tempPath = `${configPath}.${Date.now()}-${++_tempSaveSeq}.tmp`;
-    try {
-      await writeTextFile(tempPath, content);
-      await rename(tempPath, configPath);
-    } catch (err) {
-      // 写入或重命名失败时清理半成品 .tmp，避免遗留垃圾
-      try {
-        if (await exists(tempPath)) {
-          await remove(tempPath);
-        }
-      } catch (cleanupErr) {
-        log.debug('清理临时配置文件失败（忽略）:', cleanupErr);
-      }
-      throw err;
-    }
+    await writeConfigFile(configPath, config);
     log.info('配置保存成功');
 
     // 通知 Rust 后端更新内存缓存并广播 config-changed 给所有其他客户端

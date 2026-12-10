@@ -84,7 +84,7 @@ def _sanitize_str(text: str) -> str:
     if not cleaned:
         return ""
     # Check path patterns before truncating so long paths cannot bypass redaction.
-    if _looks_like_path(cleaned):
+    if _looks_like_path(cleaned) or "/" in cleaned or "\\" in cleaned:
         return "<redacted>"
     return cleaned[:64]
 
@@ -100,7 +100,7 @@ def _sanitize_value(value, *, depth: int = 0):
         if value != value or value in (float("inf"), float("-inf")):
             return None
         return round(value, 3)
-    if isinstance(value, os.PathLike):
+    if isinstance(value, (os.PathLike, BaseException)):
         return "<redacted>"
     if isinstance(value, str):
         return _sanitize_str(value)

@@ -1001,6 +1001,10 @@ class RedeemCodesAction(CustomAction):
                 runtime.log("未填写兑换码且未启用内置兑换码，已跳过。")
             return True
 
+        if not runtime._foreground_input().supports_background_window_messages:
+            runtime.log("当前控制器不支持安全输入兑换码，请在游戏中手动兑换。")
+            return False
+
         gear_tpl = _load_bgr("ui/phone_settings.png")
         acct_tpl = _load_bgr("ui/settings_account.png")
 

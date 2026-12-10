@@ -17,7 +17,7 @@
 
 ## Linux 开发与运行（实验性）
 
-Linux 支持桌面客户端（Tauri 2 + WebKitGTK）、Linux 控制器连接与 Python Agent 任务执行；目前不生成 Linux 发行安装包，也不改动 Windows 默认构建链路与 `scripts/build.ps1`。
+Linux 支持桌面客户端（Tauri 2 + WebKitGTK）、Linux 控制器连接与 Python Agent 任务执行；可通过 **Build Linux x86_64** 工作流生成便携 tar.gz。
 
 ### 系统依赖
 
@@ -72,7 +72,7 @@ MAAFW_LINUX_DIR=/path/to/MAA-linux-x86_64-v5.14.2 scripts/linux-dev.sh run
 
 `run` 不依赖 Node.js/pnpm：
 
-- 会把选定的客户端二进制复制到 `.build/linux-dev/mxu`，把 `libMaaFramework.so` 所在目录的全部 `.so*`（含 `libMaaToolkit.so`、`libMaaAgentClient.so`、`libMaaLinuxControlUnit.so`、`libonnxruntime.so.1` 及运行依赖）复制到 `.build/linux-dev/maafw/`，并以符号链接挂载仓库的 `interface.json`、`options/`、`tasks/`、`resource/`、`agent/`、`ai/`。
+- 会把选定的客户端二进制复制到 `.build/linux-dev/mxu`，把 `libMaaFramework.so` 所在目录的全部 `.so*`（含 `libMaaToolkit.so`、`libMaaAgentClient.so`、`libMaaLinuxControlUnit.so`、`libonnxruntime.so.1` 及运行依赖）复制到 `.build/linux-dev/maafw/`，并以符号链接挂载仓库的 `interface.json`、`options/`、`tasks/`、`resource/`、`ai/`。Python Agent 由 `uv sync` 安装到本地环境。
 - 会自动导出 `MAAFW_BINARY_PATH=.build/linux-dev/maafw`；若未预设 `MAAPETIT_PYTHON` 且存在仓库 `.venv/bin/python3`，会自动使用 `.venv/bin/python3`（也可手动设置 `MAAPETIT_PYTHON=/path/to/python3` 覆盖，未设置时后端会依次探测 `cwd/python/bin/python3`、`.venv` 与 `PATH` 中的 `python3`）。
 - 配置与日志写入 `.build/linux-dev/config/` 与 `.build/linux-dev/debug/`，不污染仓库根目录。
 
@@ -89,7 +89,7 @@ pnpm --dir client run build:app
 
 ### 已知限制与排错
 
-- 当前暂不生成 Linux 正式发行压缩包或 CI 构建产物；`启动游戏` 与 `关闭游戏` 仅面向 Windows 端，在 Linux 任务列表中保持隐藏。
+- Linux 任务列表隐藏「启动游戏」和「关闭游戏」。Linux 上请在游戏内手动兑换。
 - GNOME 默认不显示托盘图标时，安装并启用 AppIndicator/KStatusNotifierItem 扩展；托盘初始化失败只记录日志，不影响主窗口。
 - Wayland 下若 WebKitGTK 出现空白窗口，可用 `WEBKIT_DISABLE_DMABUF_RENDERER=1 MAAFW_LINUX_DIR=... scripts/linux-dev.sh run` 重试。
 - 若 `libMaaFramework.so` 文件存在但日志显示 `dlopen` 加载失败，先确认 `MAAFW_LINUX_DIR` 解压完整；界面本身仍可打开。但在 release 构建下若缺失 `.build/linux-dev/maafw/libMaaFramework.so` 文件，启动完整性校验会弹出提示并阻止继续加载。

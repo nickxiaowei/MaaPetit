@@ -470,7 +470,7 @@ function App() {
 
   // 监听任务 / 常驻辅助空闲与更新下载完成，空闲后自动安装并重启
   useEffect(() => {
-    if (!isTauri() || import.meta.env.DEV || isDebugVersion(projectInterface?.version)) {
+    if (!PROJECT_UPDATES_ENABLED || !isTauri() || import.meta.env.DEV || isDebugVersion(projectInterface?.version)) {
       return;
     }
     const unsubApp = useAppStore.subscribe((state, prev) => {
