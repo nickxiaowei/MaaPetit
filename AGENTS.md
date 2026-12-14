@@ -1,57 +1,33 @@
-# AGENTS.md
+# MaaPetit 本地开发
 
-MaaPetit 仓库的公开开发参考（面向协作者与 Coding Agent）。
+默认中文交流。在 dev_offline 上保留现有改动和用户数据。仅本地交付，不自动提交、推送、创建 PR、发布或同步上游。上游贡献和 CI 文档供参考，不作为本地门禁。只读任务不写入文件、配置、记忆或 Git 状态。
 
-## 目录结构
+## 离线边界
 
-- `src/maapetit/`：Python 3.12 包（`paths.py`、`mcp.py` 及 `agent/` 视觉、动作、常驻辅助、寻路、ONNX 推理）。
-- `client/src/`：React 19 + TypeScript + Vite + Zustand 前端（桌面与局域网 Web 共用）。
-- `client/src-tauri/`：Rust Tauri 2 宿主（`mxu` -> `MaaPetit.exe`），含 HDR 色调映射（`src/hdr/`）、鼠标守护与 Axum Web 服务。
-- `interface.json`、`tasks/`、`options/`、`resource/`：MaaFramework ProjectInterface v2 清单、Pipeline、模板/模型与 `resource/i18n/` 双语字典。
-- `ai/`：随发行包分发给用户的公开 MCP 工具与引导技能。
-- `docs/`：`zh-cn/` 与 `en-us/` 1:1 镜像文档、`images/` 共享截图与 `nav.json`。
-- `changelog.d/`、`build/`、`scripts/`、`tests/`、`licenses/`：更新日志碎片、依赖/模型锁、校验打包脚本、离线单测与许可。
+- 禁止恢复更新检查、遥测、截图或日志上传、Webhook、外部通知、在线资源加载与局域网监听。旧配置、环境变量和异常回退也不能开启外发。保留本地自动化、OCR、ONNX、诊断、IPC 与必要的回环通信。
+- 同步上游或引入依赖时检查来源、锁文件、安装脚本、下载与外发路径。区分开发环境取依赖、游戏自身流量和 MaaPetit 运行期行为。
+- 游戏截图和诊断图保存前遮黑右下角 UID，整帧用 diagnostics.diagnostic_image(frame, full_frame=True)。保护原件、密钥、配置和日志。不要将本机路径、个人 AI 配置、运行数据、临时目录或构建产物纳入版本管理。
 
-## 校验与测试命令
+## 修改约束
 
-按改动范围运行对应离线检查（与 `.github/workflows/ci.yml` 对齐）：
+- src/maapetit/ 使用 Python 3.12。新增动作和识别器在 agent/main.py 显式导入，保留 TaskStopped，避免长阻塞。键鼠通过 Runtime 和 mouse_guard，以逻辑键名操作，按 GameDisplayProfile 适配 16:9、16:10 和 21:9。
+- client/src/ 是 React 前端，client/src-tauri/src/ 是桌面宿主，crates/maapetit-core 提供 HDR 等核心功能，maapetit-daemon 仅限本机。ai/ 中的配置技能仅在用户要求配置应用时使用。
+- 不改已发布的 tasks/、options/ 中的 name。日常不改 interface.json、客户端清单和锁文件中的应用版本。依赖变更同步对应锁文件，Python 通过 ort_ctypes.py 复用推理库，不引入 torch 或 onnxruntime。OCR 模型变化同步 build/resource-models.lock.json 和 THIRD_PARTY_NOTICES.md。
+- $ 文案同步 resource/i18n/zh_cn.json 与 en_us.json。docs/zh-cn 和 docs/en-us 保持镜像，维护 docs/nav.json，正文不用原始 HTML。用户可见变化或需署名的重构写 changelog.d/<slug>.<feat|opt|fix|refactor|docs>.md 单级列表，不直接改 CHANGELOG.md。
 
-```bash
-# 必跑：清单、版本号、锁文件、JSON/Python 语法与 OCR 模型哈希
-uv run --no-project python scripts/release.py check
+## 本地测试与上游同步
 
-# Python 改动（src/、scripts/、tasks/、options/、resource/、tests/）
-uv sync --frozen
-uv run --frozen ty check
-uv run --frozen pytest -v
+- 本仓库持续开发，长期保留根目录 `.venv/` 和 `client/node_modules/`。首次准备或依赖变化时在根目录按需运行 `uv sync --frozen` 和 `pnpm --dir client install --frozen-lockfile`，复用本机依赖缓存。同步上游后按锁文件变化更新对应环境。
+- 常规测试直接复用项目环境，不将开发依赖放入临时目录，不随测试清理，不提交。仅日志、截图、临时脚本和任务专用产物按本机规则清理。
 
-# 文档 / MCP 改动（docs/、README*、ai/、src/maapetit/mcp.py）
-uv run --frozen pytest tests/test_docs_and_mcp.py -v
+- 依赖就绪后，从仓库根目录运行 `.venv/Scripts/python.exe -B scripts/test_local.py`。本地常规套件包含脚本 MODULES 列出的 Python 通用测试和全部前端单测。并行执行，从命令启动到退出须少于 20 秒。达到或超过 20 秒时定位慢项、优化并复测，仍超时则报告实际耗时与原因，不得调高预算或把超时算作通过。
+- 个人分支只保留有独立价值的用例。不维护普通砍树、沿线砍树、盲走砍树和内陆钓鱼的专项模拟套件。同步上游时不恢复这些文件或等价模拟，按行为检查改名或拆分后的用例。保留通用的离线边界、隐私、停止、异常恢复和防误操作检查。
+- 仅在明确授权同步上游时合入变更。同步时对照本分支审查 AGENTS.md、测试入口、配置及新增或恢复的用例。保留本地规则和 20 秒预算，避免重新引入已精简的重复模拟、PR 或发布门禁。新行为补充必要覆盖，耗时场景按需单独验证。
+- 合入上游后运行本地常规套件，补测受影响的专项行为。交付时列出测试取舍、实际通过与跳过情况、常规总耗时和各专项耗时。仅查看上游差异时无需执行同步后验证。
+- 专项可用 `uv run --frozen pytest tests/test_<模块>.py`，核对全库时用 `uv run --frozen pytest` 和 `pnpm --dir client test`。专项、依赖安装、构建、类型检查、Rust 和真实客户端验收分别计时。不得将常规套件结果表述为全库通过。
 
-# 前端改动（client/src/）
-pnpm --dir client install --frozen-lockfile
-pnpm --dir client run build
-pnpm --dir client test
+## 验证和交付
 
-# Rust 改动（client/src-tauri/）
-cargo check --manifest-path client/src-tauri/Cargo.toml --locked
-cargo test --manifest-path client/src-tauri/Cargo.toml --lib --locked
-```
-
-## 项目硬约束
-
-- **版本号与锁文件**：日常 PR 不修改 `interface.json` 版本号，也不修改三处需保持同步的客户端版本号（`client/package.json`、`client/src-tauri/Cargo.toml`、`client/src-tauri/tauri.conf.json`）。更新 Python 依赖须同步 `uv.lock`，且不向 `[project].dependencies` 引入 `onnxruntime`、`torch` 等重型推理包（推理经 `ort_ctypes.py` 复用 `maafw/onnxruntime_maa.dll`）；更新 `resource/model/ocr/` 须同步 `build/resource-models.lock.json` 与 `THIRD_PARTY_NOTICES.md`。
-- **配置兼容**：不要重命名 `tasks/*.json`、`options/*.json` 中已发布的 `name` 键名，避免破坏用户本地 `config/mxu-MaaPetit.json`。
-- **前端界面验收**：改动涉及 `client/src/` 前端代码时，提交 PR 必须附上打包构建后的实际界面截图（含受影响页面的亮/暗主题或关键交互状态）。
-- **Agent 运行边界**：新增 `@agent_action` / `@agent_recognition` 模块必须在 `src/maapetit/agent/main.py` 显式导入；禁止长阻塞 `time.sleep` 或吞掉 `TaskStopped`；键鼠操作统一经 `Runtime`（配合 `mouse_guard`），按键用逻辑名，坐标兼容 16:9 与 16:10。
-- **双语与文档镜像**：修改 `$` 文案须同步 `resource/i18n/zh_cn.json` 与 `en_us.json`；`docs/zh-cn/` 与 `docs/en-us/` 保持 1:1 路径镜像并维护 `docs/nav.json`，文档正文禁用原始 HTML 标签。
-- **更新日志**：用户可见改动或需署名的内部重构在 `changelog.d/<slug>.<feat|opt|fix|refactor|docs>.md` 新增独立碎片（单级 `- ` 列表，无标题），不要直接修改 `CHANGELOG.md`。
-- **隐私与仓库卫生**：游戏截图与诊断图入库/保存前必须遮黑右下角玩家 UID（代码中调用 `diagnostics.diagnostic_image(frame, full_frame=True)`）；禁止提交 `.build/`、`artifacts/`、`config/`、`logs/`、`debug/`、密钥、本机路径及个人本地 AI 配置文件（如 `AGENTS.override.md`、`CLAUDE*.md`、`.cursor/`、`.mcp.json` 等）。
-
-## 深入文档
-
-- 系统架构与隐私边界：`docs/zh-cn/develop/architecture.md`
-- 本地构建与打包：`docs/zh-cn/develop/build.md`
-- Agent 扩展与运行约定：`docs/zh-cn/develop/custom-agent.md`
-- Interface / Pipeline / MCP 协议：`docs/zh-cn/protocol/README.md`
-- 测试、CI、贡献与文档规范：`docs/zh-cn/develop/testing-and-ci.md`、`docs/zh-cn/develop/contributing.md`、`docs/zh-cn/develop/documentation-guidelines.md`
+- 依据改动选择验证。文档、单个模块先跑相关测试，跨模块改动跑本地常规套件，并补测受影响的专项模块。已覆盖且条件未变的检查不重复，不为耗时目标跳过失败或削弱断言。
+- Python 代码按需运行 uv run --frozen ty check，前端构建用 pnpm --dir client run build。清单、锁或模型变动运行 uv run --no-project python scripts/release.py check（会写 .build）。Rust 改动先检查工具链、MSVC 和 SDK，再对受影响 crate 运行 cargo test --locked，按需检查宿主。
+- 全链路离线验收需断网启动、观察进程外发并实测本地任务和停止行为。界面验收检查实际受影响状态。遵守本机无窗口和清理规则，未获可见交互授权时说明缺口。交代结果、耗时、失败和未验证范围，区分测试与真实验收。

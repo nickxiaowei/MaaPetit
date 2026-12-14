@@ -195,16 +195,6 @@ function fire(
 /** Flush the microtask + macrotask chain (queueMicrotask → settle → awaits). */
 async function flush(rounds = 8): Promise<void> {
   for (let index = 0; index < rounds; index += 1) {
-    await Promise.resolve();
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  }
-}
-
-/** Flush while fake timers are active. */
-async function flushFake(rounds = 8): Promise<void> {
-  for (let index = 0; index < rounds; index += 1) {
     await vi.advanceTimersByTimeAsync(1);
   }
 }
@@ -221,6 +211,7 @@ function startNotifier(): void {
 }
 
 beforeEach(() => {
+  vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 11, 12, 12));
   h.callback = null;
   h.stopRequests.clear();
@@ -353,9 +344,7 @@ describe('结算前回调归属与冲突', () => {
     await flush();
     expect(h.dispatch).not.toHaveBeenCalled();
 
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 1_700);
-    });
+    await vi.advanceTimersByTimeAsync(1_700);
     await flush();
     expect(h.dispatch).not.toHaveBeenCalled();
   });
@@ -502,9 +491,7 @@ describe('多实例、迟到事件与新轮', () => {
     expect(firstReport().content).toBe(firstContent);
 
     // 新一轮：同一任务这次真的失败了，必须独立发送。
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 5);
-    });
+    await vi.advanceTimersByTimeAsync(5);
     startInstances();
     fire(FAILED, 101);
     stopInstances();
@@ -518,7 +505,6 @@ describe('多实例、迟到事件与新轮', () => {
 
 describe('待回放缓存的 TTL 与容量', () => {
   it('超过 TTL 的待回放事件不再参与结算', async () => {
-    vi.useFakeTimers();
     setNotification();
     startNotifier();
     startInstances();
@@ -526,15 +512,14 @@ describe('待回放缓存的 TTL 与容量', () => {
     await vi.advanceTimersByTimeAsync(10 * 60 * 1000 + 1_000);
 
     mapTasks({ 101: FIRST_TASK_SELECTED_ID });
-    await flushFake();
+    await flush();
     stopInstances();
-    await flushFake();
+    await flush();
 
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 
   it('待回放事件超过 200 条时淘汰最旧的一条', async () => {
-    vi.useFakeTimers();
     setNotification();
     const taskIds = Array.from({ length: 201 }, (_value, index) => 1_000 + index);
     const taskNames: Record<number, string> = {};
@@ -551,9 +536,9 @@ describe('待回放缓存的 TTL 与容量', () => {
     for (const taskId of taskIds) fire(SUCCEEDED, taskId);
 
     mapTasks(mapping);
-    await flushFake();
+    await flush();
     stopInstances();
-    await flushFake();
+    await flush();
 
     expect(h.dispatch).toHaveBeenCalledTimes(1);
     const { content } = firstReport();
@@ -692,7 +677,6 @@ describe('自定义通知', () => {
   }
 
   it('读取渔获期间不重复请求，任务结束后丢弃迟到的进度', async () => {
-    vi.useFakeTimers();
     startFishing('1');
     let finish!: () => void;
     h.fishingSummary.mockImplementationOnce(() => new Promise((resolve) => {
@@ -704,12 +688,11 @@ describe('自定义通知', () => {
     expect(h.fishingSummary).toHaveBeenCalledWith(expect.any(Number), expect.any(Number), 'coastal_progress');
     status('succeeded');
     finish();
-    await flushFake();
+    await flush();
     expect(h.dispatch).not.toHaveBeenCalled();
   });
 
   it('仅在海岸巡逻实际运行期间计时，切换任务后立即停止', async () => {
-    vi.useFakeTimers();
     startFishing('2');
     status('pending');
     await vi.advanceTimersByTimeAsync(180_000);
@@ -733,7 +716,6 @@ describe('自定义通知', () => {
     ['1.5', true, 'fishing_coastal'],
     ['1', true, 'fishing'],
   ] as const)('关闭、非法间隔或非巡逻任务不发送 %s %s %s', async (minutes, enabled, name) => {
-    vi.useFakeTimers();
     startFishing(minutes, enabled, name);
     status('running');
     await vi.advanceTimersByTimeAsync(180_000);

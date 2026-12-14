@@ -460,6 +460,7 @@ class McpReadManualTests(unittest.TestCase):
 
         result = subprocess.run(
             [sys.executable, str(ROOT / "ai" / "mcp_server.py"), "--help"],
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             capture_output=True,
             text=True,
             check=True,

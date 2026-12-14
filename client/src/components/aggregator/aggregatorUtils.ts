@@ -17,7 +17,6 @@ import type {
   AggregatorItem,
   AggregatorMutateResponse,
 } from '@/types/aggregator';
-import { isTauri } from '@/utils/paths';
 import { matchesPinyinQuery } from '@/utils/pinyinSearch';
 
 /** Price listings store their crop names separately from other aggregator items. */
@@ -552,13 +551,6 @@ export async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
-export async function openExternalUrl(url: string): Promise<void> {
-  if (isTauri()) {
-    const { openUrl } = await import('@tauri-apps/plugin-opener');
-    await openUrl(url);
-    return;
-  }
-  if (typeof window !== 'undefined') {
-    window.open(url, '_blank', 'noopener,noreferrer');
-  }
+export async function openExternalUrl(_url: string): Promise<void> {
+  throw new Error('Offline');
 }

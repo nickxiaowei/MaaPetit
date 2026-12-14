@@ -193,10 +193,7 @@ class TestConfigAndWindowConsistency(unittest.TestCase):
         cargo_toml = tomllib.loads(
             (ROOT / "client" / "src-tauri" / "Cargo.toml").read_text(encoding="utf-8")
         )
-        http_dep = cargo_toml["dependencies"]["tauri-plugin-http"]
-        self.assertIsInstance(http_dep, dict)
-        self.assertIs(http_dep.get("default-features"), False)
-        self.assertNotIn("cookies", http_dep.get("features", []))
+        self.assertNotIn("tauri-plugin-http", cargo_toml["dependencies"])
 
         tauri_conf = json.loads(
             (ROOT / "client" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8")

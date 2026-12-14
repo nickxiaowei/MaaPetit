@@ -1,5 +1,14 @@
 # Testing, CI & Release
 
+> Development on dev_offline is local. Follow AGENTS.md at the repository root for validation. PR, CI and release procedures below describe upstream only.
+
+Local tests (Windows)
+
+    .venv/Scripts/python.exe -B scripts/test_local.py
+
+Shared Python checks and all frontend unit tests run concurrently. The command exits with a nonzero status at or above 20 seconds. See MODULES in the script for the Python test list. Run affected test files separately.
+
+
 CI selects checks by changed paths. Release packaging starts separately via `workflow_dispatch` on `main` or `release/*`.
 
 ## Local Verification Commands

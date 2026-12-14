@@ -249,7 +249,7 @@ describe('appStore credential migration', () => {
 describe('silent update settings remain non-sensitive and backward compatible', () => {
   it('defaults old configs, normalizes intervals, and persists only the allowlist', () => {
     useAppStore.getState().importConfig(asConfig({ channel: 'stable' }));
-    assert.equal(useAppStore.getState().mirrorChyanSettings.autoUpdate, true);
+    assert.equal(useAppStore.getState().mirrorChyanSettings.autoUpdate, false);
     assert.equal(useAppStore.getState().mirrorChyanSettings.autoCheckIntervalMinutes, 30);
     useAppStore.getState().setMirrorChyanAutoUpdate(false);
     useAppStore.getState().setMirrorChyanAutoCheckInterval(15);

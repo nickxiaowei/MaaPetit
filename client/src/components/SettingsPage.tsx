@@ -22,12 +22,9 @@ import {
   AppearanceSection,
   HotkeySection,
   GeneralSection,
-  NotificationSection,
-  UpdateSection,
   DebugSection,
   AboutSection,
   CustomAccentModal,
-  WebServerSection,
   AiAssistantSection,
 } from './settings';
 
@@ -249,16 +246,9 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
       items.push({ id: 'task-settings', labelKey: 'settings.taskSettings' });
     }
     items.push({ id: 'general', labelKey: 'settings.general' });
-    if (tauriRuntime) {
-      items.push({ id: 'notification', labelKey: 'notification.title' });
-    }
     items.push({ id: 'hotkeys', labelKey: 'settings.hotkeys' });
     if (tauriRuntime) {
       items.push({ id: 'ai-assistant', labelKey: 'settings.aiAssistant' });
-    }
-    items.push({ id: 'webserver', labelKey: 'webserver.title' });
-    if (tauriRuntime && (projectInterface?.mirrorchyan_rid || projectInterface?.github)) {
-      items.push({ id: 'update', labelKey: 'mirrorChyan.title' });
     }
     items.push(
       { id: 'debug', labelKey: 'debug.title' },
@@ -407,15 +397,12 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
 
             {effectiveSection === 'general' && <GeneralSection />}
 
-            {effectiveSection === 'notification' && tauriRuntime && <NotificationSection />}
 
             {effectiveSection === 'hotkeys' && <HotkeySection />}
 
             {effectiveSection === 'ai-assistant' && tauriRuntime && <AiAssistantSection />}
 
-            {effectiveSection === 'webserver' && <WebServerSection />}
 
-            {effectiveSection === 'update' && tauriRuntime && <UpdateSection />}
 
             {effectiveSection === 'debug' && <DebugSection />}
 

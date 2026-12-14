@@ -1488,65 +1488,6 @@ class TestFishingPerformanceAndReliability(unittest.TestCase):
         self.assertEqual(len(moves), 1)
         self.assertEqual(fish_calls["n"], 1)  # Did NOT re-scan fish once solid hit arrived.
 
-    def test_coastal_sample_jpeg_metadata_roundtrip_and_ground_truth_events(self) -> None:
-        if not hasattr(cv_mod.cv2, "imencode"):
-            self.skipTest("requires real OpenCV runtime")
-        from maapetit.agent import coastal_samples as cs_mod
-
-        img = np.full((120, 160, 3), (90, 60, 20), dtype=np.uint8)
-        ok, buf = cv_mod.cv2.imencode(".jpg", img, [int(cv_mod.cv2.IMWRITE_JPEG_QUALITY), 85])
-        self.assertTrue(ok)
-        raw_jpg = buf.tobytes()
-        self.assertIsNone(cs_mod.read_sample_metadata(raw_jpg))
-
-        meta = {
-            "event": "reticle_hit",
-            "lighting": "night_bright",
-            "target_xy": [265.0, 325.0],
-            "box": [240, 305, 52, 40],
-            "source": "night_rim",
-            "is_gold": False,
-            "ring": {"cov": 0.92, "tr": 4, "ib": 195},
-        }
-        tagged = cs_mod.embed_sample_metadata(raw_jpg, meta)
-        self.assertTrue(tagged.startswith(b"\xff\xd8") and tagged.endswith(b"\xff\xd9"))
-        self.assertEqual(cs_mod.read_sample_metadata(tagged), meta)
-
-        decoded = cv_mod.cv2.imdecode(np.frombuffer(tagged, dtype=np.uint8), cv_mod.cv2.IMREAD_COLOR)
-        self.assertIsNotNone(decoded)
-        self.assertEqual(decoded.shape, img.shape)
-
-        for ev in ("reticle_hit", "reticle_miss", "reticle_timeout"):
-            self.assertIn(ev, cs_mod._VALID_EVENTS)
-
-        # Decode miHoYo bit-30 auto-default graphics preset flag and test shore biome palette summary.
-        self.assertEqual(cs_mod._decode_preset_flag(0x40000002), (2, True))
-        self.assertEqual(cs_mod._decode_preset_flag(1), (1, False))
-
-        # Lush green coast (禾夏草滩-like) vs warm terracotta/sand coast (塔法/沙滩-like) vs snow.
-        green_shore = np.zeros((360, 640, 3), dtype=np.uint8)
-        green_shore[:, :320] = (170, 145, 20)   # deep ocean left
-        green_shore[:, 320:] = (75, 165, 90)    # lush green meadow right
-        p_green = cs_mod._scene_shore_palette(green_shore)
-        self.assertIsNotNone(p_green)
-        self.assertGreater(p_green["green_r"], 0.85)
-        self.assertLess(p_green["warm_r"], 0.1)
-
-        warm_shore = np.zeros((360, 640, 3), dtype=np.uint8)
-        warm_shore[:, :320] = (170, 145, 20)    # deep ocean left
-        warm_shore[:, 320:] = (70, 125, 185)    # warm ochre/terracotta sand right
-        p_warm = cs_mod._scene_shore_palette(warm_shore)
-        self.assertIsNotNone(p_warm)
-        self.assertGreater(p_warm["warm_r"], 0.85)
-        self.assertLess(p_warm["green_r"], 0.1)
-
-        snow_shore = np.zeros((360, 640, 3), dtype=np.uint8)
-        snow_shore[:, :320] = (170, 145, 20)    # deep ocean left
-        snow_shore[:, 320:] = (232, 226, 220)   # bright snow right
-        p_snow = cs_mod._scene_shore_palette(snow_shore)
-        self.assertIsNotNone(p_snow)
-        self.assertGreater(p_snow["snow_r"], 0.85)
-
     def test_night_reef_step_and_indigo_wave_lace_rejected_while_slate_sunset_fish_detected(self) -> None:
         if not hasattr(cv_mod.cv2, "cvtColor"):
             self.skipTest("requires real OpenCV runtime")

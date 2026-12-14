@@ -1,7 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { apiGet, apiPost } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
-import { matchesPinyinQuery } from '@/utils/pinyinSearch';
 import type { AggregatorCacheStatus, AggregatorEndpoint, AggregatorFetchRequest, AggregatorFetchResponse, AggregatorItem, AggregatorIdentity, AggregatorIdentityProfile, AggregatorIdentityStore, AggregatorMutateRequest, AggregatorMutateResponse, ShopItemCatalogData, ShopItemCatalogEntry } from '@/types/aggregator';
 
 const paths: Record<AggregatorEndpoint, string> = {
@@ -88,17 +86,6 @@ export function sanitizeAggregatorData(value: unknown): unknown {
   }
   return value;
 }
-function normalizeBody(endpoint: AggregatorEndpoint, raw: unknown, now = Date.now()): unknown {
-  const body = sanitizeAggregatorData(raw) as Record<string, unknown>;
-  if (body?.success === false) throw new Error('Upstream rejected the request');
-  const data = body?.data ?? body;
-  if (endpoint === 'vegetable_preset') return { crops: Array.isArray(data) ? data : (data as Record<string, unknown>)?.crops ?? [], locked: body?.locked ?? (data as Record<string, unknown>)?.locked ?? false };
-  if (endpoint === 'vegetable_prices' && data && typeof data === 'object') {
-    const result = { ...data as Record<string, unknown> };
-    result.items ??= result.tickets; delete result.tickets; return filterAggregatorWindowItems(endpoint, result, now);
-  }
-  return filterAggregatorWindowItems(endpoint, data, now);
-}
 function parseItemTime(value: unknown): number | null {
   if (typeof value !== 'string' || !value) return null;
   const hasZone = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
@@ -122,186 +109,18 @@ export function filterAggregatorWindowItems(endpoint: AggregatorEndpoint, data: 
   if (pagination.limit > 0) pagination.totalPages = Math.ceil(pagination.total / pagination.limit);
   return { ...record, items, pagination };
 }
-function present(r: AggregatorFetchResponse, n: ReturnType<typeof normalizeAggregatorRequest>): AggregatorFetchResponse {
-  const data = r.data as Record<string, unknown>;
-  if (!n.habitat || !Array.isArray(data?.items)) return r;
-  const items = data.items.filter(item => !n.search || matchesPinyinQuery(n.search, ...['item_name', 'author_name', 'star_code', 'author_uid', 'catalog_category', 'notes'].map(key => String((item as Record<string, unknown>)?.[key] ?? ''))));
-  const total = items.length;
-  return { ...r, data: { ...data, items: items.slice((n.page - 1) * n.limit, n.page * n.limit), pagination: { page: n.page, limit: n.limit, total, totalPages: Math.ceil(total / n.limit) } } };
-}
-
-/** Only used by standalone Vite development. No network occurs until fetch is called. */
-export function createAggregatorDevClient(fetcher: typeof fetch = (...args) => fetch(...args), clock = () => Date.now()) {
-  const cache = new Map<string, AggregatorFetchResponse>();
-  const flights = new Map<string, Promise<AggregatorFetchResponse>>();
-  const endpointGenerations = new Map<AggregatorEndpoint, number>();
-  const windows = new Map<AggregatorEndpoint, string>();
-  let backoffUntil = 0, backoffStatus: number | null = null, failures = 0, requests = 0, hits = 0, notModified = 0, generation = 0;
-  const purge = () => {
-    for (const endpoint of ['shop_items', 'vegetable_prices', 'vegetable_preset', 'vegetable_export'] as const) {
-      const current = aggregatorWindowKey(endpoint, clock());
-      if (windows.has(endpoint) && windows.get(endpoint) !== current) {
-        endpointGenerations.set(endpoint, (endpointGenerations.get(endpoint) ?? 0) + 1);
-        for (const key of flights.keys()) if (key.startsWith(`${endpoint}:`)) flights.delete(key);
-      }
-      windows.set(endpoint, current);
-    }
-    for (const [key, value] of cache) if (value.windowKey !== aggregatorWindowKey(value.endpoint, clock())) cache.delete(key);
-  };
-  const status = (): AggregatorCacheStatus => { purge(); return { memoryEntries: cache.size, diskEntries: 0, inFlightRequests: flights.size, backoffUntil: backoffUntil > clock() ? backoffUntil : null, totalUpstreamRequests: requests, totalCacheHits: hits, totalNotModifiedHits: notModified }; };
-  const touch = (key: string, value: AggregatorFetchResponse) => {
-    cache.delete(key);
-    cache.set(key, value);
-    if (value.endpoint === 'shop_item_catalog') {
-      const catalogKeys = [...cache.entries()]
-        .filter(([, entry]) => entry.endpoint === 'shop_item_catalog')
-        .map(([k]) => k);
-      while (catalogKeys.length > 32) {
-        cache.delete(catalogKeys.shift()!);
-      }
-    }
-    while (cache.size > 120) cache.delete(cache.keys().next().value!);
-  };
-  const stale = (old: AggregatorFetchResponse | undefined, error: unknown, upstreamStatus: number | null): AggregatorFetchResponse => {
-    if (!old || old.windowKey !== aggregatorWindowKey(old.endpoint, clock())) throw error;
-    return { ...old, source: 'stale_fallback', stale: true, degradedReason: error instanceof Error ? error.message : String(error), upstreamStatus };
-  };
-  return {
-    status,
-    clear(endpoint?: AggregatorEndpoint) {
-      if (endpoint && !Object.prototype.hasOwnProperty.call(paths, endpoint)) throw new Error('Unknown aggregator endpoint');
-      if (endpoint) endpointGenerations.set(endpoint, (endpointGenerations.get(endpoint) ?? 0) + 1);
-      else generation++;
-      for (const [key, value] of cache) if (!endpoint || value.endpoint === endpoint) cache.delete(key);
-      for (const key of flights.keys()) if (!endpoint || key.startsWith(`${endpoint}:`)) flights.delete(key);
-      return status();
-    },
-    async mutate<T = unknown>(request: AggregatorMutateRequest): Promise<AggregatorMutateResponse<T>> {
-      const n = normalizeAggregatorMutation(request);
-      const response = await fetcher(`/xbgd-dev-api${n.path}`, { method: n.method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(n.body), redirect: 'error', signal: AbortSignal.timeout(20_000) });
-      if (!response.ok) throw new Error(`Operation rejected (${response.status})`);
-      const raw: unknown = response.status === 204 ? { success: true } : await response.json();
-      if ((raw as Record<string, unknown>)?.success === false) throw new Error('Operation rejected by upstream');
-      const sanitized = sanitizeMutationResponse(raw, n.allowOwnerToken) as Record<string, unknown>;
-      for (const endpoint of n.invalidate) {
-        endpointGenerations.set(endpoint, (endpointGenerations.get(endpoint) ?? 0) + 1);
-        for (const [key, value] of cache) if (value.endpoint === endpoint) cache.delete(key);
-        for (const key of flights.keys()) if (key.startsWith(`${endpoint}:`)) flights.delete(key);
-      }
-      return { action: request.action, data: (sanitized?.data ?? sanitized) as T, upstreamStatus: response.status, ownerToken: typeof sanitized?.ownerToken === 'string' ? sanitized.ownerToken : null };
-    },
-    async fetch<T = unknown>(request: AggregatorFetchRequest): Promise<AggregatorFetchResponse<T>> {
-      purge();
-      const n = normalizeAggregatorRequest(request), now = clock(), old = cache.get(n.key);
-      const requestedWindow = aggregatorWindowKey(n.endpoint, now);
-      if (backoffUntil > now) { if (old) hits++; return present(stale(old, new Error(`Upstream backoff until ${backoffUntil}`), backoffStatus), n) as AggregatorFetchResponse<T>; }
-      if (old && old.windowKey === aggregatorWindowKey(n.endpoint, now) && ((!request.forceRefresh && now < old.expiresAt) || now < old.cooldownUntil)) {
-        hits++; touch(n.key, old);
-        return present({ ...old, source: 'memory_cache', stale: now >= old.expiresAt }, n) as AggregatorFetchResponse<T>;
-      }
-      let flight = n.ttl ? flights.get(n.key) : undefined;
-      if (!flight) {
-        const startedGeneration = generation;
-        const startedEndpointGeneration = endpointGenerations.get(n.endpoint) ?? 0;
-        flight = (async () => {
-          requests++;
-          let statusCode: number | null = null;
-          try {
-            const resp = await fetcher(`/xbgd-dev-api${n.path}?${new URLSearchParams(n.query)}`, { headers: old?.etag ? { 'If-None-Match': old.etag } : {}, redirect: 'error', signal: AbortSignal.timeout(20_000) });
-            statusCode = resp.status;
-            backoffStatus = statusCode;
-            if (!resp.ok && resp.status !== 304) {
-              const seconds = Number(resp.headers.get('Retry-After'));
-              const date = Date.parse(resp.headers.get('Retry-After') ?? '');
-              const retry = Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : Number.isFinite(date) ? Math.max(0, date - clock()) : 0;
-              if (resp.status === 429 || n.endpoint !== 'shop_item_catalog') {
-                backoffUntil = clock() + Math.max(retry, 15_000 * 2 ** Math.min(failures++, 3));
-              }
-              throw new Error(`Aggregator upstream unavailable (${resp.status})`);
-            }
-            const timestamp = clock();
-            if (requestedWindow !== aggregatorWindowKey(n.endpoint, timestamp)) throw new Error('Server window reset; refresh required');
-            let raw: unknown;
-            if (n.endpoint === 'vegetable_export' && resp.status !== 304) {
-              const exported = await resp.text();
-              let parsed: Record<string, unknown>;
-              try { parsed = JSON.parse(exported); } catch { parsed = { text: exported }; }
-              const value = (parsed?.data as Record<string, unknown>)?.text ?? parsed?.text ?? (typeof parsed?.data === 'string' ? parsed.data : undefined);
-              if (parsed?.success === false || typeof value !== 'string') throw new Error('Invalid export response');
-              raw = { text: value };
-            }
-            const data = resp.status === 304 && old ? old.data : normalizeBody(n.endpoint, raw ?? await resp.json(), timestamp);
-            if (resp.status === 304) notModified++;
-            const result: AggregatorFetchResponse = { endpoint: n.endpoint, cacheKey: n.key, source: resp.status === 304 ? 'network_304' : 'network_fresh', stale: false, degradedReason: null, fetchedAt: timestamp, expiresAt: timestamp + n.ttl, cooldownUntil: timestamp + (n.ttl ? 8000 : 0), etag: n.ttl ? resp.headers.get('ETag') ?? (resp.status === 304 ? old?.etag ?? null : null) : null, upstreamStatus: resp.status, windowKey: aggregatorWindowKey(n.endpoint, timestamp), data };
-            failures = 0; backoffUntil = 0;
-            if (n.ttl && generation === startedGeneration && (endpointGenerations.get(n.endpoint) ?? 0) === startedEndpointGeneration) touch(n.key, result);
-            return result;
-          } catch (error) {
-            if (backoffUntil <= clock() && (statusCode === 429 || n.endpoint !== 'shop_item_catalog')) {
-              backoffUntil = clock() + 15_000 * 2 ** Math.min(failures++, 3);
-            }
-            return stale(old, error, statusCode);
-          }
-        })();
-        if (n.ttl) flights.set(n.key, flight);
-        const pending = flight;
-        void flight.finally(() => { if (flights.get(n.key) === pending) flights.delete(n.key); }).catch(() => {});
-      }
-      const result = await flight;
-      if (result.windowKey !== aggregatorWindowKey(n.endpoint, clock())) throw new Error('Server window reset; refresh required');
-      return present(result, n) as AggregatorFetchResponse<T>;
-    },
-  };
-}
-
-const devClient = createAggregatorDevClient();
-let devFallback = false;
-function backendUnavailable(error: unknown) {
-  // Business/validation errors must never trigger an extra upstream request.
-  return error instanceof TypeError || error instanceof Error && /failed \((404|500|502|503|504)\):/.test(error.message) && !error.message.includes('"error"');
-}
-export async function aggregatorFetch<T = unknown>(request: AggregatorFetchRequest): Promise<AggregatorFetchResponse<T>> {
-  normalizeAggregatorRequest(request);
-  if (isTauri()) return invoke('aggregator_fetch', { request });
-  if (import.meta.env.DEV && devFallback) return devClient.fetch<T>(request);
-  try { return await apiPost('/aggregator/fetch', request); }
-  catch (error) {
-    if (!import.meta.env.DEV || !backendUnavailable(error)) throw error;
-    devFallback = true; return devClient.fetch<T>(request);
-  }
+// Remote community data is unavailable in the offline build.
+export async function aggregatorFetch<T = unknown>(_request: AggregatorFetchRequest): Promise<AggregatorFetchResponse<T>> {
+  throw new Error('Offline');
 }
 export async function aggregatorCacheStatus(): Promise<AggregatorCacheStatus> {
-  if (isTauri()) return invoke('aggregator_cache_status');
-  if (import.meta.env.DEV && devFallback) return devClient.status();
-  try { return await apiGet('/aggregator/status'); }
-  catch (error) {
-    if (!import.meta.env.DEV || !backendUnavailable(error)) throw error;
-    devFallback = true; return devClient.status();
-  }
+  throw new Error('Offline');
 }
-export async function aggregatorClearCache(endpoint?: AggregatorEndpoint): Promise<AggregatorCacheStatus> {
-  if (isTauri()) return invoke('aggregator_clear_cache', { endpoint: endpoint ?? null });
-  if (import.meta.env.DEV && devFallback) return devClient.clear(endpoint);
-  try { return await apiPost('/aggregator/cache/clear', { endpoint }); }
-  catch (error) {
-    if (!import.meta.env.DEV || !backendUnavailable(error)) throw error;
-    devFallback = true; return devClient.clear(endpoint);
-  }
+export async function aggregatorClearCache(_endpoint?: AggregatorEndpoint): Promise<AggregatorCacheStatus> {
+  throw new Error('Offline');
 }
-export async function aggregatorMutate<T = unknown>(request: AggregatorMutateRequest): Promise<AggregatorMutateResponse<T>> {
-  normalizeAggregatorMutation(request);
-  if (isTauri()) return invoke('aggregator_mutate', { request });
-  if (import.meta.env.DEV && devFallback) return devClient.mutate<T>(request);
-  // Probe availability with a read before a write: never retry a possibly accepted
-  // mutation through another transport after a network failure.
-  if (import.meta.env.DEV) {
-    try { await apiGet('/aggregator/status'); }
-    catch (error) {
-      if (!backendUnavailable(error)) throw error;
-      devFallback = true; return devClient.mutate<T>(request);
-    }
-  }
-  return apiPost('/aggregator/mutate', request);
+export async function aggregatorMutate<T = unknown>(_request: AggregatorMutateRequest): Promise<AggregatorMutateResponse<T>> {
+  throw new Error('Offline');
 }
 
 /** Search canonical shop item names from the upstream catalog. */
@@ -459,12 +278,6 @@ export function normalizeAggregatorMutation(request: AggregatorMutateRequest) {
   }
   return { method, path, body, invalidate, allowOwnerToken };
 }
-function sanitizeMutationResponse(value: unknown, allowOwnerToken: boolean): unknown {
-  if (Array.isArray(value)) return value.map(v => sanitizeMutationResponse(v, allowOwnerToken));
-  if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).filter(([key]) => !key.toLowerCase().endsWith('token') || allowOwnerToken && key === 'ownerToken').map(([key, child]) => [key, sanitizeMutationResponse(child, allowOwnerToken)]));
-}
-
 const STORAGE_PREFIX = 'maapetit.aggregator.';
 function readLocal<T>(key: string, fallback: T): T {
   try { const value = localStorage.getItem(STORAGE_PREFIX + key); return value ? JSON.parse(value) as T : fallback; } catch { return fallback; }

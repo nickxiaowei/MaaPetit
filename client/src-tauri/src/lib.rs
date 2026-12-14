@@ -5,7 +5,6 @@ mod tray;
 pub use maapetit_core::{events, mouse_guard};
 
 use maapetit_core::commands::{self as core_commands, AppConfigState, MaaState};
-use maapetit_core::web_server;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
@@ -161,7 +160,6 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -246,93 +244,9 @@ pub fn run() {
                 }
             }
 
-            // 尽早初始化遥测，使后续启动流程中的崩溃也能上报
-            core_commands::telemetry::init_at_startup(&app_config);
-
             // 先注册共享状态，再启动依赖这些状态的后台任务，避免启动竞态
             app.manage(events.clone());
             app.manage(app_config.clone());
-            let aggregator = Arc::new(
-                core_commands::aggregator::AggregatorState::new(
-                    core_commands::utils::get_app_data_dir()
-                        .ok()
-                        .map(|d| d.join("cache").join("aggregator")),
-                )
-                .map_err(std::io::Error::other)?,
-            );
-            app.manage(aggregator.clone());
-
-            // 启动 HTTP Web 服务器（后台 tokio 任务，不阻塞 Tauri 启动）
-            {
-                let maa_clone = maa_state.clone();
-                let cfg_clone = app_config.clone();
-                let events_clone = events.clone();
-                let aggregator_clone = aggregator.clone();
-                let restart_handle = app.handle().clone();
-
-                let settings = app_config
-                    .config_snapshot()
-                    .map_err(std::io::Error::other)?;
-                let settings_obj = settings.get("settings");
-
-                let web_server_enabled = settings_obj
-                    .and_then(|s| s.get("webServerEnabled"))
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-
-                let allow_lan_access = settings_obj
-                    .and_then(|s| s.get("allowLanAccess"))
-                    .and_then(|v| v.as_bool())
-                    .unwrap_or(false);
-
-                let web_port = settings_obj
-                    .and_then(|s| s.get("webServerPort"))
-                    .and_then(|v| v.as_u64())
-                    .and_then(|v| u16::try_from(v).ok())
-                    .filter(|&p| p > 0)
-                    .unwrap_or(web_server::DEFAULT_PORT);
-
-                web_server::set_web_server_enabled(web_server_enabled);
-
-                if web_server_enabled {
-                    tauri::async_runtime::spawn(async move {
-                        web_server::start_web_server(
-                            cfg_clone,
-                            maa_clone,
-                            events_clone,
-                            aggregator_clone,
-                            web_port,
-                            allow_lan_access,
-                            Some(Arc::new(move || {
-                                commands::system::restart_as_admin(restart_handle.clone())
-                            })),
-                        )
-                        .await;
-                    });
-                }
-            }
-
-            // 启动时异步清理 cache/old 目录（更新残留的旧文件），不阻塞应用启动
-            if let Ok(data_dir) = core_commands::get_data_dir() {
-                let old_dir = std::path::Path::new(&data_dir).join("cache").join("old");
-                if old_dir.exists() {
-                    std::thread::spawn(move || {
-                        let (deleted, failed) = core_commands::cleanup_dir_contents(&old_dir);
-                        if deleted > 0 || failed > 0 {
-                            if failed == 0 {
-                                log::info!("Cleaned up cache/old: {} items deleted", deleted);
-                            } else {
-                                log::warn!(
-                                    "Cleaned up cache/old: {} deleted, {} failed",
-                                    deleted,
-                                    failed
-                                );
-                            }
-                        }
-                    });
-                }
-            }
-
             // 启动、手动初始化和安装运行库后的重试共用加载状态。
             if let Err(error) = core_commands::maa_library::load(&maa_state, None) {
                 log::error!("MaaFramework startup initialization failed: {}", error);
@@ -422,11 +336,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::core_bridge::aggregator_fetch,
-            commands::core_bridge::aggregator_mutate,
-            commands::core_bridge::aggregator_get_icon,
-            commands::core_bridge::aggregator_cache_status,
-            commands::core_bridge::aggregator_clear_cache,
             commands::core_bridge::aggregator_capture_shop_item,
             commands::core_bridge::aggregator_release_shop_ocr,
             commands::core_bridge::get_account_state,
@@ -520,31 +429,6 @@ pub fn run() {
             commands::core_bridge::delete_credential,
             commands::core_bridge::open_config_secrets,
             commands::core_bridge::credential_status,
-            commands::core_bridge::check_mirrorchyan_update,
-            // 更新安装命令
-            commands::core_bridge::begin_update_install,
-            commands::core_bridge::end_update_install,
-            commands::core_bridge::extract_zip,
-            commands::core_bridge::check_changes_json,
-            commands::core_bridge::apply_incremental_update,
-            commands::core_bridge::apply_project_patch,
-            commands::core_bridge::apply_full_update,
-            commands::core_bridge::cleanup_extract_dir,
-            commands::core_bridge::fallback_update,
-            commands::core_bridge::move_file_to_old,
-            commands::core_bridge::cleanup_update_artifacts,
-            // 下载命令
-            commands::core_bridge::get_github_release_by_version,
-            commands::core_bridge::get_github_releases,
-            commands::core_bridge::download_file,
-            commands::core_bridge::cancel_download,
-            // 外部通知命令
-            commands::core_bridge::send_external_notifications,
-            commands::core_bridge::send_external_notifications_v2,
-            commands::core_bridge::test_external_notification,
-            commands::core_bridge::test_external_notification_v2,
-            commands::core_bridge::qq_bind_start,
-            commands::core_bridge::qq_bind_poll,
             // 系统相关命令
             commands::system::set_mouse_hotkeys,
             commands::system::is_elevated,
@@ -581,9 +465,6 @@ pub fn run() {
             // 配置同步命令（WebUI 实时同步）
             commands::core_bridge::save_desktop_config,
             commands::core_bridge::take_config_recovery_notice,
-            // 匿名遥测命令
-            commands::core_bridge::telemetry_init,
-            commands::core_bridge::telemetry_set_enabled,
         ])
         .on_window_event(|window, event| {
             if window.label() != "main" {

@@ -25,7 +25,6 @@
     "core:window:allow-start-resize-dragging",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
-    "opener:default",
     {
       "identifier": "opener:allow-open-path",
       "allow": [{ "path": "**/*" }]
@@ -76,10 +75,6 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "core:path:default",
-    {
-      "identifier": "http:default",
-      "allow": [{ "url": "https://**" }, { "url": "http://**" }]
-    },
     "process:allow-restart",
     "process:allow-exit",
     "global-shortcut:allow-register",

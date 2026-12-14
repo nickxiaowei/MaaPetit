@@ -10,32 +10,21 @@ use tauri::{Manager, State};
 
 use maapetit_core::commands::{
     account_state,
-    aggregator::{
-        self, AggregatorCacheStatus, AggregatorError, AggregatorFetchRequest,
-        AggregatorFetchResponse, AggregatorIconResponse, AggregatorMutateRequest,
-        AggregatorMutateResponse, AggregatorState,
-    },
     app_config::{self, AppConfigState, ConfigRecoveryNotice},
     config_secrets,
     credential::{self, CredentialStatus},
-    download::{self, GitHubFetchError},
     file_ops::{self, ExportClientContext},
-    fishing_stats, harvest_stats, maa_agent, maa_core, mirrorchyan,
-    notification::{
-        self, ChannelDeliveryResult, NotificationChannelResult, NotificationConfig,
-        QqBindPollResult, QqBindStartResult,
-    },
-    project_patch, redeem_codes,
+    fishing_stats, harvest_stats, maa_agent, maa_core,
+    redeem_codes,
     shop_ocr::{self, ShopOcrCaptureResult},
     state as core_state,
     storage_cleanup::{self, CacheCleanupResult, CleanupStats, StorageUsageReport},
-    telemetry::{self, TelemetryInitConfig},
     types::{
-        AdbDevice, AgentConfig, AllInstanceStates, ChangesJson, ConnectionStatus, ControllerConfig,
-        ControllerInfo, DownloadResult, GamescopeInstance, GitHubRelease, InstanceState,
+        AdbDevice, AgentConfig, AllInstanceStates, ConnectionStatus, ControllerConfig,
+        ControllerInfo, GamescopeInstance, InstanceState,
         LogEntryDto, MaaState, TaskConfig, TaskStatus, VersionCheckResult, Win32Window,
     },
-    update, user_routes,
+    user_routes,
     utils::{emit_callback_event, emit_state_changed},
     window_hold,
 };
@@ -44,22 +33,6 @@ use maapetit_core::events::EventBus;
 // ============================================================================
 // Aggregator
 // ============================================================================
-
-#[tauri::command]
-pub async fn aggregator_fetch(
-    state: State<'_, Arc<AggregatorState>>,
-    request: AggregatorFetchRequest,
-) -> Result<AggregatorFetchResponse, String> {
-    aggregator::aggregator_fetch_impl(state.inner(), request).await
-}
-
-#[tauri::command]
-pub async fn aggregator_mutate(
-    state: State<'_, Arc<AggregatorState>>,
-    request: AggregatorMutateRequest,
-) -> Result<AggregatorMutateResponse, AggregatorError> {
-    aggregator::aggregator_mutate_impl(&state, request).await
-}
 
 #[tauri::command]
 pub async fn aggregator_capture_shop_item(
@@ -72,29 +45,6 @@ pub async fn aggregator_capture_shop_item(
 pub async fn aggregator_release_shop_ocr() -> Result<(), String> {
     shop_ocr::aggregator_release_shop_ocr_impl().await;
     Ok(())
-}
-
-#[tauri::command]
-pub async fn aggregator_get_icon(
-    state: State<'_, Arc<AggregatorState>>,
-    name: String,
-) -> Result<AggregatorIconResponse, String> {
-    aggregator::aggregator_get_icon_impl(state.inner(), &name).await
-}
-
-#[tauri::command]
-pub async fn aggregator_cache_status(
-    state: State<'_, Arc<AggregatorState>>,
-) -> Result<AggregatorCacheStatus, String> {
-    Ok(aggregator::aggregator_cache_status_impl(&state).await)
-}
-
-#[tauri::command]
-pub async fn aggregator_clear_cache(
-    state: State<'_, Arc<AggregatorState>>,
-    endpoint: Option<String>,
-) -> Result<AggregatorCacheStatus, String> {
-    aggregator::aggregator_clear_cache_impl(&state, endpoint).await
 }
 
 // ============================================================================
@@ -750,223 +700,9 @@ pub fn credential_status(
     credential::credential_status_impl(&state)
 }
 
-#[tauri::command]
-pub async fn check_mirrorchyan_update(
-    state: State<'_, Arc<AppConfigState>>,
-    resource_id: String,
-    current_version: String,
-    channel: Option<String>,
-    user_agent: Option<String>,
-) -> Result<Value, String> {
-    mirrorchyan::check_mirrorchyan_update_impl(
-        &state,
-        resource_id,
-        current_version,
-        channel,
-        user_agent,
-    )
-    .await
-}
 
 // ============================================================================
-// Update & Project Patch
-// ============================================================================
-
-#[tauri::command]
-pub fn begin_update_install(state: State<'_, Arc<MaaState>>) -> Result<bool, String> {
-    update::try_begin_update_install(&state)
-}
-
-#[tauri::command]
-pub fn end_update_install(state: State<'_, Arc<MaaState>>) -> Result<(), String> {
-    update::end_update_install_impl(&state)
-}
-
-#[tauri::command]
-pub fn extract_zip(zip_path: String, dest_dir: String) -> Result<(), String> {
-    update::extract_zip(zip_path, dest_dir)
-}
-
-#[tauri::command]
-pub fn check_changes_json(extract_dir: String) -> Result<Option<ChangesJson>, String> {
-    update::check_changes_json(extract_dir)
-}
-
-#[tauri::command]
-pub fn move_file_to_old(file_path: String) -> Result<(), String> {
-    update::move_file_to_old(file_path)
-}
-
-#[tauri::command]
-pub fn apply_incremental_update(
-    extract_dir: String,
-    target_dir: String,
-    deleted_files: Vec<String>,
-    deleted_dirs: Option<Vec<String>>,
-) -> Result<(), String> {
-    update::apply_incremental_update(extract_dir, target_dir, deleted_files, deleted_dirs)
-}
-
-#[tauri::command]
-pub async fn apply_project_patch(
-    extract_dir: String,
-    target_dir: String,
-    new_version: String,
-) -> Result<(), String> {
-    project_patch::apply_project_patch(extract_dir, target_dir, new_version).await
-}
-
-#[tauri::command]
-pub fn apply_full_update(extract_dir: String, target_dir: String) -> Result<(), String> {
-    update::apply_full_update(extract_dir, target_dir)
-}
-
-#[tauri::command]
-pub fn cleanup_extract_dir(extract_dir: String) -> Result<(), String> {
-    update::cleanup_extract_dir(extract_dir)
-}
-
-#[tauri::command]
-pub fn fallback_update(
-    extract_dir: String,
-    target_dir: String,
-    new_version: String,
-) -> Result<String, String> {
-    update::fallback_update(extract_dir, target_dir, new_version)
-}
-
-#[tauri::command]
-pub fn cleanup_update_artifacts(target_dir: String, cache_dir: String) -> Result<(), String> {
-    update::cleanup_update_artifacts(target_dir, cache_dir)
-}
-
-// ============================================================================
-// Download
-// ============================================================================
-
-#[tauri::command]
-pub async fn get_github_release_by_version(
-    state: State<'_, Arc<AppConfigState>>,
-    owner: String,
-    repo: String,
-    target_version: String,
-    proxy_url: Option<String>,
-    custom_mirrors: Option<Vec<String>>,
-    custom_mirrors_only: Option<bool>,
-) -> Result<Option<GitHubRelease>, GitHubFetchError> {
-    download::get_github_release_by_version_impl(
-        &state,
-        owner,
-        repo,
-        target_version,
-        proxy_url,
-        custom_mirrors,
-        custom_mirrors_only,
-    )
-    .await
-}
-
-#[tauri::command]
-pub async fn get_github_releases(
-    state: State<'_, Arc<AppConfigState>>,
-    owner: String,
-    repo: String,
-    proxy_url: Option<String>,
-    custom_mirrors: Option<Vec<String>>,
-    custom_mirrors_only: Option<bool>,
-) -> Result<Vec<GitHubRelease>, GitHubFetchError> {
-    download::get_github_releases_impl(
-        &state,
-        owner,
-        repo,
-        proxy_url,
-        custom_mirrors,
-        custom_mirrors_only,
-    )
-    .await
-}
-
-#[allow(clippy::too_many_arguments)]
-#[tauri::command]
-pub async fn download_file(
-    events: State<'_, Arc<EventBus>>,
-    url: String,
-    save_path: String,
-    total_size: Option<u64>,
-    proxy_url: Option<String>,
-    expected_sha256: Option<String>,
-    custom_mirrors: Option<Vec<String>>,
-    custom_mirrors_only: Option<bool>,
-) -> Result<DownloadResult, String> {
-    download::download_file_impl(
-        Arc::clone(events.inner()),
-        url,
-        save_path,
-        total_size,
-        proxy_url,
-        expected_sha256,
-        custom_mirrors,
-        custom_mirrors_only,
-    )
-    .await
-}
-
-#[tauri::command]
-pub fn cancel_download(save_path: String) -> Result<(), String> {
-    download::cancel_download(save_path)
-}
-
-// ============================================================================
-// Notifications
-// ============================================================================
-
-#[tauri::command]
-pub async fn send_external_notifications(
-    configs: Vec<NotificationConfig>,
-    title: String,
-    content: String,
-) -> Vec<NotificationChannelResult> {
-    notification::send_external_notifications(configs, title, content).await
-}
-
-#[tauri::command]
-pub async fn send_external_notifications_v2(
-    configs: Vec<NotificationConfig>,
-    title: String,
-    content: String,
-) -> Vec<ChannelDeliveryResult> {
-    notification::send_external_notifications_v2(configs, title, content).await
-}
-
-#[tauri::command]
-pub async fn test_external_notification(
-    config: NotificationConfig,
-    title: String,
-    content: String,
-) -> Result<(), String> {
-    notification::test_external_notification(config, title, content).await
-}
-
-#[tauri::command]
-pub async fn test_external_notification_v2(
-    config: NotificationConfig,
-    locale: Option<String>,
-) -> ChannelDeliveryResult {
-    notification::test_external_notification_v2(config, locale).await
-}
-
-#[tauri::command]
-pub async fn qq_bind_start() -> Result<QqBindStartResult, String> {
-    notification::qq_bind_start().await
-}
-
-#[tauri::command]
-pub async fn qq_bind_poll(session_id: String) -> Result<QqBindPollResult, String> {
-    notification::qq_bind_poll(session_id).await
-}
-
-// ============================================================================
-// App Config & Telemetry
+// App Config
 // ============================================================================
 
 #[tauri::command]
@@ -983,14 +719,4 @@ pub fn take_config_recovery_notice(
     state: State<'_, Arc<AppConfigState>>,
 ) -> Result<Option<ConfigRecoveryNotice>, String> {
     app_config::take_config_recovery_notice_impl(&state)
-}
-
-#[tauri::command]
-pub async fn telemetry_init(config: TelemetryInitConfig) {
-    telemetry::telemetry_init(config).await;
-}
-
-#[tauri::command]
-pub async fn telemetry_set_enabled(enabled: bool, route_telemetry_enabled: Option<bool>) {
-    telemetry::telemetry_set_enabled(enabled, route_telemetry_enabled).await;
 }

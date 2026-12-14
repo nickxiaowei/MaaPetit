@@ -1,6 +1,5 @@
 import iconPaths from '@/data/aggregatorWikiIcons.json';
-import { WIKI_ICON_BASE, WIKI_ICON_PATH, type AggregatorItemIcon } from '@/components/aggregator/aggregatorIcons';
-import { getApiBase } from '@/utils/backendApi';
+import { localItemIcon, WIKI_ICON_PATH, type AggregatorItemIcon } from '@/components/aggregator/aggregatorIcons';
 
 const paths: Readonly<Record<string, string>> = iconPaths;
 const plantNames = new Set([
@@ -18,8 +17,7 @@ export function resolveHandbookIcon(name: string): AggregatorItemIcon | null {
   for (const label of [normalized, alias, normalized.replaceAll('色', ''), `${normalized}种子`]) {
     const path = Object.prototype.hasOwnProperty.call(paths, label) ? paths[label] : '';
     if (WIKI_ICON_PATH.test(path)) {
-      const base = typeof window === 'undefined' ? '/api' : getApiBase();
-      return { label, url: `${base}/aggregator/icon?name=${encodeURIComponent(label)}`, fallbackUrl: WIKI_ICON_BASE + path };
+      return localItemIcon(label);
     }
   }
   return null;

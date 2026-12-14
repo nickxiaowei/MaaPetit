@@ -1994,10 +1994,10 @@ export default {
     allowWriteHint:
       '开启后生成的命令可以写入任务勾选和选项。写入前自动备份，关闭 MaaPetit 后才能写入；AI 无法启动任务或操作游戏。',
     codexTitle: 'Codex（~/.codex/config.toml）',
-    skillTitle: 'Skill：复制到 ~/.claude/skills 或 ~/.codex/skills',
+    skillTitle: 'Skill：复制到 ~/.claude/skills 或 ~/.agents/skills',
     promptTitle: '然后可以这样说',
     promptSample:
-      '请用 maapetit 帮我完成 MaaPetit 的首次配置，我想每天跑完《星布谷地》日常并开启常驻自动对话。',
+      '请用 MaaPetit MCP 检查我的日常任务和常驻自动对话配置，保留其他设置。先列出建议，等我同意后再写入并回读核对。只读时给出操作步骤。',
     copy: '复制',
     copied: '已复制',
     copyAria: '复制{{title}}',
@@ -2589,7 +2589,7 @@ export default {
     defaultAccount: '默认记录',
     activeTag: '当前账号',
     refresh: '刷新',
-    refreshTooltip: '重新从在线接口获取最新兑换码并刷新兑换状态',
+    refreshTooltip: '重新读取本地兑换码并刷新兑换状态',
     sourceRemote: '在线接口',
     sourceCache: '本地缓存',
     sourceBuiltin: '内置兜底',

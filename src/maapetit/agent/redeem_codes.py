@@ -1,4 +1,4 @@
-"""Online gift-code catalog fetching, caching, expiry parsing, and UID-scoped redemption state.
+"""Local gift-code catalogs, expiry parsing, and UID-scoped redemption state.
 
 Registration-free module shared by `claim_tasks.py` and offline tests.
 Aligns account keys (`CN:<uid>` / `default`) with `fishing_stats.py` and the Rust desktop client.
@@ -7,22 +7,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-import json
 from pathlib import Path
 import re
 from typing import Literal
-import urllib.request
 
 from maapetit.agent.account_state import account_state_lock, load_account_state, save_account_state
 from maapetit.agent.daily.clock import SERVER_TIMEZONE, server_now
-from maapetit.agent.file_io import read_json, write_json
+from maapetit.agent.file_io import read_json
 from maapetit.agent.fishing_stats import normalize_account_key
 from maapetit.paths import app_root
 
-REDEEM_CODES_API_URL = "https://petiti-planet.holyfox.net/api/codes"
-REDEEM_API_TIMEOUT_S = 6.0
-REDEEM_API_MAX_BYTES = 512 * 1024
-REDEEM_CACHE_SCHEMA_VERSION = 1
 
 RedeemSource = Literal["remote", "cache", "builtin"]
 RedeemOutcome = Literal["redeemed", "invalid", "transient"]
@@ -225,63 +219,6 @@ def builtin_redeem_codes_path(root: Path | None = None) -> Path:
     return base / "resource" / "data" / "redeem_codes.json"
 
 
-def _serialize_cache(author: str, codes: tuple[RedeemCodeEntry, ...], fetched_at: str) -> dict[str, object]:
-    return {
-        "schema_version": REDEEM_CACHE_SCHEMA_VERSION,
-        "source_url": REDEEM_CODES_API_URL,
-        "author": author,
-        "fetched_at": fetched_at,
-        "codes": [
-            {
-                "code": entry.code,
-                "reward": entry.reward,
-                "all_rewards": entry.all_rewards,
-                "expires_at": entry.expires_at,
-            }
-            for entry in codes
-        ],
-    }
-
-
-def fetch_remote_redeem_catalog(
-    *,
-    url: str = REDEEM_CODES_API_URL,
-    timeout: float = REDEEM_API_TIMEOUT_S,
-    root: Path | None = None,
-) -> RedeemCatalog | None:
-    """Fetch latest redeem codes from the online API and refresh the local cache on success."""
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/json",
-            "User-Agent": "MaaPetit/redeem-codes",
-        },
-        method="GET",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            status = getattr(resp, "status", 200)
-            if status != 200:
-                return None
-            raw = resp.read(REDEEM_API_MAX_BYTES + 1)
-            if len(raw) > REDEEM_API_MAX_BYTES:
-                return None
-        payload: object = json.loads(raw.decode("utf-8-sig"))
-    except Exception:
-        return None
-
-    author, entries = parse_catalog_payload(payload)
-    if not entries:
-        return None
-
-    fetched_at = server_now().isoformat(timespec="seconds")
-    try:
-        write_json(redeem_cache_path(root), _serialize_cache(author, entries, fetched_at))
-    except Exception:
-        pass
-    return RedeemCatalog(author=author, codes=entries, source="remote", fetched_at=fetched_at)
-
-
 def load_cached_redeem_catalog(*, root: Path | None = None) -> RedeemCatalog | None:
     data: object = read_json(redeem_cache_path(root), default=None)
     if not isinstance(data, dict):
@@ -307,16 +244,10 @@ def load_bundled_redeem_catalog(*, root: Path | None = None) -> RedeemCatalog:
 
 def load_redeem_catalog(
     *,
-    allow_remote: bool = True,
-    url: str = REDEEM_CODES_API_URL,
-    timeout: float = REDEEM_API_TIMEOUT_S,
+    allow_remote: bool = False,
     root: Path | None = None,
 ) -> RedeemCatalog:
-    """Resolve redeem catalog: online API -> local cache -> bundled offline fallback."""
-    if allow_remote:
-        remote = fetch_remote_redeem_catalog(url=url, timeout=timeout, root=root)
-        if remote is not None:
-            return remote
+    """Use only the local catalog, even for legacy allow_remote callers."""
     cached = load_cached_redeem_catalog(root=root)
     if cached is not None:
         return cached
@@ -325,7 +256,7 @@ def load_redeem_catalog(
 
 def load_active_redeem_codes(
     *,
-    allow_remote: bool = True,
+    allow_remote: bool = False,
     now: datetime | None = None,
     root: Path | None = None,
 ) -> tuple[list[str], RedeemCatalog, int]:

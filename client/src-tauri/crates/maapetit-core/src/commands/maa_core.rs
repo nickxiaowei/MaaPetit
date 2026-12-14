@@ -2032,7 +2032,6 @@ pub fn run_task_impl(
     pipeline_override: &str,
     selected_task_id: Option<&str>,
 ) -> Result<i64, String> {
-    let _task_start = super::update::reserve_task_start(state)?;
     // 提前声明在锁守卫之前，确保即使重建过程中提前 `?` 返回也在释放 instances 锁后 drop。
     let mut stale_tasker: Option<crate::hdr::BoundTasker> = None;
     let task_id = {
@@ -2076,11 +2075,8 @@ pub fn run_task_impl(
                 .map_err(|e| e.to_string())?;
 
             let events_for_context_sink = Arc::clone(events);
-            let instance_id_for_context_sink = instance_id.to_string();
             tasker
                 .add_context_sink(move |msg, detail| {
-                    // 遥测：把失败节点挂到任务 Span 下，形成失败链路
-                    super::telemetry::on_node_event(&instance_id_for_context_sink, msg, detail);
                     emit_callback_event(&events_for_context_sink, msg, detail);
                 })
                 .map_err(|e| e.to_string())?;
@@ -2237,9 +2233,6 @@ pub fn stop_task_impl(state: &MaaState, instance_id: &str) -> Result<(), String>
         }
         state.overall_status = Some("Failed".to_string());
     }
-
-    // 遥测：用户取消，以 cancelled 结束当前运行的 Transaction（幂等，仅首次生效）
-    super::telemetry::on_run_cancelled(instance_id);
 
     // 记录取消意图：Web 端与桌面端都从这里读取，统一判断手动停止通知条件
     record_stop_request(instance_id);

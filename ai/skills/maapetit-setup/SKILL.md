@@ -1,10 +1,18 @@
 ---
 name: maapetit-setup
-description: Configure and troubleshoot MaaPetit for Petit Planet (星布谷地).
+description: 通过 MaaPetit MCP 首次配置星布谷地助手，或调整用户任务、选项和游戏键位。代码开发、构建和仓库审查不使用此技能。
 ---
 
-# MaaPetit Setup & Usage Guide
+# MaaPetit 用户配置
 
-1. Ensure **Petit Planet (星布谷地)** is running on Windows in a 16:9 resolution (e.g., `1920x1080` or `1280x720`).
-2. Run MaaPetit as Administrator so the Win32 `Seize` controller and `FramePool` screencap can interact with the game window.
-3. Select the **日常一条龙** preset or configure `start_game` and `daily_routine` tasks in the desktop client.
+通用手册问题直接读取相关章节。涉及当前配置时先调用
+`get_setup_status`，核实客户端状态、写入权限及已有配置页。
+按需查询 `list_tasks` 和 `get_task_options`，只使用实际存在的用户任务。
+
+- 保留无关设置。与本次配置有关的画面比例、解锁进度和不可恢复选项由用户确认。
+  当前支持 16:9、16:10 和 21:9。游戏以管理员身份运行时检查权限是否匹配。
+- 默认只读。写入前说明具体范围并取得同意，同一批准范围内无需逐项重复询问。
+  只有启用 `--allow-write`、客户端已关闭且可安全备份时才能写入。
+- 不启动任务、不操作游戏、不读取登录信息、不代替用户确认使用须知。
+- 写入后回读受影响配置，说明已保存、未完成和需要用户核实的事项。
+  只读时提供操作步骤，不将配置成功表述为游戏实测通过。

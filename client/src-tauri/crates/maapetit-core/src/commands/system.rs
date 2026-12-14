@@ -1130,7 +1130,6 @@ pub fn cleanup_core_before_exit(maa_state: Option<&MaaState>) {
     }
     crate::web_server::shutdown_web_server();
     crate::mouse_guard::shutdown_server();
-    super::telemetry::on_app_exit();
 }
 
 /// 设置全局选项 - 保存调试图像（无 Tauri 依赖）

@@ -33,7 +33,6 @@ import {
   getAllMxuSpecialTasks,
   MXU_LAUNCH_TASK_NAME,
   MXU_KILLPROC_TASK_NAME,
-  MXU_WEBHOOK_TASK_NAME,
 } from '@/types/specialTasks';
 import { getPretaskItems, pretaskName, pretaskItemId, buildPretaskDef } from '@/types/pretasks';
 import {
@@ -232,7 +231,7 @@ export function AddTaskPanel({ desktopMode = false, onDone }: AddTaskPanelProps 
 
   // Webhook 保留在注册表中以兼容已有任务，但不再提供新增入口。
   const specialTasks = useMemo(
-    () => getAllMxuSpecialTasks().filter((task) => task.taskName !== MXU_WEBHOOK_TASK_NAME),
+    () => getAllMxuSpecialTasks(),
     [],
   );
 

@@ -10,7 +10,6 @@ import {
 } from '@/services/credentialService';
 import { maaService } from '@/services/maaService';
 import { isTaskAvailable } from '@/utils/developerTasks';
-import { isTelemetryBlockedByBuild, setTelemetryEnabled } from '@/services/telemetryService';
 import {
   type AccentColor,
   applyTheme,
@@ -435,7 +434,7 @@ let legacyCredentialFields: Record<string, unknown> = {};
 function persistableMirrorChyanSettings(settings: MirrorChyanSettings): MirrorChyanSettings {
   const persisted: Record<string, unknown> = {
     channel: settings.channel,
-    autoUpdate: settings.autoUpdate !== false,
+    autoUpdate: false,
     autoCheckIntervalMinutes: normalizeAutoUpdateInterval(settings.autoCheckIntervalMinutes),
     cdkConfigured: settings.cdkConfigured,
     cdkLast4: settings.cdkLast4,
@@ -488,9 +487,9 @@ export const useAppStore = create<AppState>()(
     logRetentionConfigured: false,
     lastLogCleanupAt: 0,
     lastCacheCleanupAt: 0,
-    helpImproveSoftware: true,
-    helpImproveUsageTelemetry: true,
-    helpImproveCoastalSamples: true,
+    helpImproveSoftware: false,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
     customAccents: [],
     setTheme: (theme) => {
       set({ theme });
@@ -546,21 +545,9 @@ export const useAppStore = create<AppState>()(
     },
     setLastLogCleanupAt: (timestamp) => set({ lastLogCleanupAt: timestamp }),
     setLastCacheCleanupAt: (timestamp) => set({ lastCacheCleanupAt: timestamp }),
-    setHelpImproveSoftware: (enabled) => {
-      // 调试 / 开发版本强制关闭，忽略开启请求
-      const blocked = isTelemetryBlockedByBuild(get().projectInterface);
-      const next = blocked ? false : enabled;
-      set({ helpImproveSoftware: next });
-      setTelemetryEnabled(next, false);
-    },
-    setHelpImproveUsageTelemetry: (enabled) => {
-      const blocked = isTelemetryBlockedByBuild(get().projectInterface);
-      set({ helpImproveUsageTelemetry: blocked ? false : enabled });
-    },
-    setHelpImproveCoastalSamples: (enabled) => {
-      const blocked = isTelemetryBlockedByBuild(get().projectInterface);
-      set({ helpImproveCoastalSamples: blocked ? false : enabled });
-    },
+    setHelpImproveSoftware: () => {},
+    setHelpImproveUsageTelemetry: () => {},
+    setHelpImproveCoastalSamples: () => {},
     addCustomAccent: (accent) => {
       set((state) => ({
         customAccents: [...state.customAccents, accent],
@@ -1645,18 +1632,9 @@ export const useAppStore = create<AppState>()(
         lastLogCleanupAt: config.settings.lastLogCleanupAt ?? 0,
         lastCacheCleanupAt: config.settings.lastCacheCleanupAt ?? 0,
         // 默认开启；调试 / 开发版本强制关闭
-        helpImproveSoftware: isTelemetryBlockedByBuild(get().projectInterface)
-          ? false
-          : (config.settings.helpImproveSoftware ?? true),
-        // 首次从旧版升级时，匿名功能统计默认继承原 helpImproveCoastalSamples 偏好
-        helpImproveUsageTelemetry: isTelemetryBlockedByBuild(get().projectInterface)
-          ? false
-          : (config.settings.helpImproveUsageTelemetry ??
-            config.settings.helpImproveCoastalSamples ??
-            true),
-        helpImproveCoastalSamples: isTelemetryBlockedByBuild(get().projectInterface)
-          ? false
-          : (config.settings.helpImproveCoastalSamples ?? true),
+        helpImproveSoftware: false,
+        helpImproveUsageTelemetry: false,
+        helpImproveCoastalSamples: false,
         customAccents: effectiveCustomAccents,
         selectedController,
         selectedResource,
@@ -1677,7 +1655,7 @@ export const useAppStore = create<AppState>()(
             }
             delete safe[key];
           }
-          return { ...defaultMirrorChyanSettings, ...safe, autoUpdate: safe.autoUpdate !== false,
+          return { ...defaultMirrorChyanSettings, ...safe, autoUpdate: false,
             autoCheckIntervalMinutes: normalizeAutoUpdateInterval(safe.autoCheckIntervalMinutes as number | undefined) } as typeof defaultMirrorChyanSettings;
         })(),
         proxySettings: config.settings.proxy,
@@ -1697,8 +1675,8 @@ export const useAppStore = create<AppState>()(
         devMode: config.settings.devMode ?? false,
         debugOverlay: normalizeDebugOverlaySettings(config.settings.debugOverlay),
         tcpCompatMode: config.settings.tcpCompatMode ?? false,
-        allowLanAccess: config.settings.allowLanAccess ?? false,
-        webServerEnabled: config.settings.webServerEnabled ?? false,
+        allowLanAccess: false,
+        webServerEnabled: false,
         webServerPort: config.settings.webServerPort ?? 12701,
         autoStartInstanceId: config.settings.autoStartInstanceId,
         autoRunOnLaunch: config.settings.autoRunOnLaunch ?? false,

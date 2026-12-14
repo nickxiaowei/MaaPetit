@@ -6,7 +6,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { getInterfaceLangKey } from '@/i18n';
 import { loadIconAsDataUrl } from '@/services/contentResolver';
 import { flushFileLogs, loggers } from '@/utils/logger';
-import { hasCustomTitleBar } from './TopBarUpdateIndicator';
 import { isTauri } from '@/utils/paths';
 
 // 平台类型
@@ -140,7 +139,7 @@ export function TitleBar() {
 
   // 浏览器环境不渲染自定义标题栏（标题栏仅用于 Tauri 窗口控制按钮）
   // macOS/Linux 使用原生标题栏，也不渲染
-  if (!showCustomTitleBar || !hasCustomTitleBar()) {
+  if (!showCustomTitleBar || !/windows|win32|win64/i.test(navigator.userAgent)) {
     return null;
   }
 

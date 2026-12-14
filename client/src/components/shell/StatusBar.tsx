@@ -1,36 +1,24 @@
-import { useEffect, useMemo, useRef, useState, Suspense, lazy } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import clsx from 'clsx';
-import { AlertTriangle, ArrowDownToLine, ChevronDown, ChevronUp, Loader2, Moon, Sun } from 'lucide-react';
+import { ChevronDown, ChevronUp, Moon, Sun } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { resolveThemeMode } from '@/themes';
 import { useAppStore } from '@/stores/appStore';
 import { nextDailyResetCountdown } from '@/stores/accountStateStore';
 import { useExplorationStore } from '@/services/explorationService';
-import { applyUpdateAndRestart } from '@/services/silentUpdater';
 import { ASSIST_ITEMS } from '@/components/ResidentAssistModal';
-import {
-  handleUpdateIndicatorAction,
-  updateIndicatorState,
-} from '@/components/TopBarUpdateIndicator';
 import { isWin32Instance } from '@/utils/idleRelease';
 import { isTauri } from '@/utils/paths';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useShell } from './ShellContext';
 import { WindowPinControl } from './WindowPinControl';
 
-const LazyUpdatePanel = lazy(async () => {
-  const module = await import('@/components/UpdatePanel');
-  return { default: module.UpdatePanel };
-});
-
 export function StatusBar() {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
   const { connectAnchorRef, connectPopoverOpen, toggleConnectPopover, navigateRootPage } =
     useShell();
-  const updateLinkRef = useRef<HTMLButtonElement>(null);
-  const [showStatusUpdatePanel, setShowStatusUpdatePanel] = useState(false);
   const [now, setNow] = useState(() => Date.now());
 
   const {
@@ -42,10 +30,6 @@ export function StatusBar() {
     projectInterface,
     selectedController,
     hotkeys,
-    updateInfo,
-    downloadStatus,
-    installStatus,
-    downloadProgress,
     theme,
     setTheme,
   } = useAppStore(
@@ -58,10 +42,6 @@ export function StatusBar() {
       projectInterface: state.projectInterface,
       selectedController: state.selectedController,
       hotkeys: state.hotkeys,
-      updateInfo: state.updateInfo,
-      downloadStatus: state.downloadStatus,
-      installStatus: state.installStatus,
-      downloadProgress: state.downloadProgress,
       theme: state.theme,
       setTheme: state.setTheme,
     })),
@@ -124,19 +104,6 @@ export function StatusBar() {
   const tauriRuntime = isTauri();
   const isDark = resolveThemeMode(theme) === 'dark';
 
-  // Reuse upstream #166 silent updater state machine
-  const updateState = tauriRuntime
-    ? updateIndicatorState(downloadStatus, installStatus, updateInfo)
-    : 'hidden';
-  const updatePercent = Math.max(0, Math.min(100, Math.round(downloadProgress?.progress ?? 0)));
-  const updateLabel =
-    updateState !== 'hidden'
-      ? t(`silentUpdate.${updateState}`, {
-          version: updateInfo?.versionName ?? '',
-          percent: updatePercent,
-        })
-      : '';
-
   const withDevice = (label: string) => (deviceLabel ? `${label} · ${deviceLabel}` : label);
   const connectionPill = {
     connected: {
@@ -161,18 +128,6 @@ export function StatusBar() {
     },
   }[connectionState];
   const connectionTitle = connectionState === 'idle' ? t('controller.idleStandbyHint') : undefined;
-
-  const handleUpdateClick = () => {
-    if (updateState === 'hidden') return;
-    handleUpdateIndicatorAction(
-      updateState,
-      () => setShowStatusUpdatePanel((prev) => !prev),
-      () => {
-        setShowStatusUpdatePanel(false);
-        void applyUpdateAndRestart();
-      },
-    );
-  };
 
   if (isMobile) {
     return (
@@ -267,42 +222,6 @@ export function StatusBar() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {tauriRuntime && updateState !== 'hidden' && (
-            <>
-              <button
-                ref={updateLinkRef}
-                type="button"
-                data-testid="statusbar-update"
-                data-update-state={updateState}
-                disabled={updateState === 'applying'}
-                onClick={handleUpdateClick}
-                title={updateLabel}
-                className={clsx(
-                  'inline-flex items-center gap-1.5 h-6 px-3 rounded-full border text-xs font-semibold transition-colors whitespace-nowrap tabular-nums disabled:opacity-60',
-                  showStatusUpdatePanel
-                    ? 'bg-accent border-accent text-on-accent'
-                    : updateState === 'failed'
-                      ? 'border-error/35 bg-error/10 text-error'
-                      : updateState === 'attention'
-                        ? 'border-warning/35 bg-warning/10 text-warning'
-                        : updateState === 'ready'
-                          ? 'border-[var(--mp-selected-border)] bg-[var(--mp-accent-soft)] text-accent hover:brightness-95'
-                          : 'border-border-strong bg-bg-elevated text-text-secondary font-medium',
-                )}
-              >
-                {updateState === 'attention' || updateState === 'failed' ? (
-                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                ) : updateState === 'downloading' || updateState === 'applying' ? (
-                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" aria-hidden="true" />
-                ) : (
-                  <ArrowDownToLine className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                )}
-                <span>{updateLabel}</span>
-              </button>
-              <span className="w-px h-3 bg-border-strong shrink-0" aria-hidden="true" />
-            </>
-          )}
-
           <span className="tabular-nums whitespace-nowrap text-text-muted px-1">
             {t('redesign.status.dailyReset', { time: resetCountdown })}
           </span>
@@ -323,14 +242,6 @@ export function StatusBar() {
         </div>
       </div>
 
-      {showStatusUpdatePanel && (
-        <Suspense fallback={null}>
-          <LazyUpdatePanel
-            onClose={() => setShowStatusUpdatePanel(false)}
-            anchorRef={updateLinkRef}
-          />
-        </Suspense>
-      )}
     </footer>
   );
 }

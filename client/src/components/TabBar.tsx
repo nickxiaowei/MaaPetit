@@ -38,7 +38,6 @@ import {
   Share2,
   FileText,
   BarChart3,
-  Store,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -48,7 +47,6 @@ import { AccountStatusActions } from './AccountStatusActions';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { exportFileWithToast, exportWithToast } from '@/utils/tabExportImport';
 import clsx from 'clsx';
-import { TopBarUpdateIndicator } from './TopBarUpdateIndicator';
 
 type CloseConfirmData =
   | { type: 'single'; ids: string[]; name: string }
@@ -602,10 +600,6 @@ export function TabBar() {
         </button>
       </div>
 
-      <button type="button" onClick={() => setCurrentPage('aggregator')} aria-pressed={currentPage === 'aggregator'}
-        className={clsx('shrink-0 h-full flex items-center gap-2 px-3 border-x border-border border-b-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-[-3px]', currentPage === 'aggregator' ? 'bg-bg-primary text-accent border-b-accent' : 'bg-bg-tertiary text-text-secondary border-b-transparent hover:bg-bg-hover')}>
-        <Store className="w-4 h-4" aria-hidden="true" />{t('aggregator.tabTitle')}
-      </button>
       {/* 工具按钮 */}
       <div className="flex shrink-0 items-center gap-1.5 px-3">
         {/* 功能入口平时在右侧面板；面板收起时显示为图标 */}
@@ -619,7 +613,6 @@ export function TabBar() {
         >
           <BarChart3 className="w-5 h-5" />
         </button>
-        <TopBarUpdateIndicator placement="tabbar" />
         {/* 最近关闭按钮 - 仅在有记录时显示 */}
         {recentlyClosed.length > 0 && (
           <button

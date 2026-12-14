@@ -58,7 +58,7 @@ it('keeps only the purifier output when restoring rich text', () => {
   expect(persistence.loadPersistedRuntimeLogs(100).tab[0]).toEqual({
     ...log, html: '<strong>Focus</strong><img alt="Icon">',
   });
-  expect(sanitize).toHaveBeenCalledExactlyOnceWith(html, { ADD_ATTR: ['target', 'rel', 'style'] });
+  expect(sanitize).toHaveBeenCalledExactlyOnceWith(html, { ADD_ATTR: ['style'], FORBID_ATTR: ['href', 'srcset', 'ping'] });
 });
 
 it('drops restored HTML in Node and keeps the plain-text message', () => {

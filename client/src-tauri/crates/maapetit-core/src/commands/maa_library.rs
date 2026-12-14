@@ -16,7 +16,6 @@ pub struct LibraryState {
     loaded: Option<LoadedLibrary>,
     last_error: Option<String>,
     failure_notice: Option<FailureNotice>,
-    failure_reported: bool,
 }
 
 fn load_failed(library: &mut LibraryState, path: Option<&Path>, error: String) -> String {
@@ -34,10 +33,6 @@ fn load_failed(library: &mut LibraryState, path: Option<&Path>, error: String) -
     super::system::set_vcredist_missing(failure.notice.recovery == "install_vcredist");
     library.last_error = Some(failure.notice.message.clone());
     library.failure_notice = Some(failure.notice.clone());
-    if !library.failure_reported {
-        library.failure_reported =
-            super::telemetry::capture_library_load_failure(path, &error, &failure.details);
-    }
     failure.notice.message
 }
 

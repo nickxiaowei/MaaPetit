@@ -24,7 +24,6 @@ use rust_embed::RustEmbed;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::commands::{
-    aggregator::{AggregatorError, AggregatorFetchRequest, AggregatorMutateRequest, AggregatorState},
     app_config::AppConfigState,
     maa_agent::{start_tasks_impl, stop_agent_impl, TaskStart},
     maa_core::{
@@ -198,12 +197,7 @@ fn disable_socket_inheritance(listener: &std::net::TcpListener) -> std::io::Resu
 static LOCAL_LAN_IP: OnceLock<Option<String>> = OnceLock::new();
 
 fn detect_local_ip() -> Option<Ipv4Addr> {
-    let socket = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-    socket.connect("223.5.5.5:80").ok()?;
-    match socket.local_addr().ok()?.ip() {
-        IpAddr::V4(ip) => Some(ip),
-        IpAddr::V6(_) => None,
-    }
+    None
 }
 
 // 仅供 Origin 校验使用，设置页单独查询当前网卡。
@@ -407,43 +401,6 @@ mod address_tests {
 #[folder = "../../../dist"]
 struct FrontendAssets;
 
-/// dev 构建中，Vite dev server 的地址（与 tauri.conf.json devUrl 保持一致）
-#[cfg(debug_assertions)]
-const VITE_DEV_URL: &str = "http://localhost:1420";
-
-/// dev 模式专用：将前端静态资源请求反向代理到 Vite dev server，
-/// 从而获得实时 HMR 而无需重新编译 Rust。
-#[cfg(debug_assertions)]
-async fn serve_vite_proxy(uri: axum::http::Uri) -> impl IntoResponse {
-    let path = uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/");
-    let url = format!("{}{}", VITE_DEV_URL, path);
-
-    match reqwest::get(&url).await {
-        Ok(resp) => {
-            let status = axum::http::StatusCode::from_u16(resp.status().as_u16())
-                .unwrap_or(axum::http::StatusCode::OK);
-            let content_type = resp
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("application/octet-stream")
-                .to_string();
-            let body = resp.bytes().await.unwrap_or_default().to_vec();
-            (status, [(header::CONTENT_TYPE, content_type)], body).into_response()
-        }
-        Err(_) => {
-            // Vite dev server 尚未就绪时返回自动刷新页面
-            (
-                StatusCode::SERVICE_UNAVAILABLE,
-                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
-                b"<html><body><p>Waiting for Vite dev server...</p>\
-                  <script>setTimeout(()=>location.reload(),2000)</script></body></html>"
-                    .to_vec(),
-            )
-                .into_response()
-        }
-    }
-}
 
 fn mime_from_extension(ext: &str) -> &'static str {
     match ext {
@@ -504,7 +461,6 @@ async fn serve_embedded(uri: axum::http::Uri) -> impl IntoResponse {
 /// axum 应用共享状态
 #[derive(Clone)]
 struct WebState {
-    aggregator: Arc<AggregatorState>,
     app_config: Arc<AppConfigState>,
     maa_state: Arc<MaaState>,
     events: Arc<EventBus>,
@@ -770,14 +726,13 @@ fn is_allowed_background_image_ext(ext: &str) -> bool {
 
 /// 启动 Web 服务器（在独立的 tokio 任务中运行，不阻塞宿主启动）
 ///
-/// `allow_lan_access` 为 true 时绑定 0.0.0.0（局域网可访问），否则绑定 127.0.0.1（仅本机）。
+/// Offline builds only listen on loopback, including with legacy settings.
 pub async fn start_web_server(
     app_config: Arc<AppConfigState>,
     maa_state: Arc<MaaState>,
     events: Arc<EventBus>,
-    aggregator: Arc<AggregatorState>,
     port: u16,
-    allow_lan_access: bool,
+    _allow_lan_access: bool,
     on_restart_as_admin: Option<RestartAsAdminHook>,
 ) {
     let Some((mut shutdown_rx, _running_guard)) = server_lifecycle().register() else {
@@ -785,11 +740,8 @@ pub async fn start_web_server(
         return;
     };
 
-    let (bind_host, bind_ip) = if allow_lan_access {
-        ("0.0.0.0", IpAddr::V4(Ipv4Addr::UNSPECIFIED))
-    } else {
-        ("127.0.0.1", IpAddr::V4(Ipv4Addr::LOCALHOST))
-    };
+    let allow_lan_access = false;
+    let (bind_host, bind_ip) = ("127.0.0.1", IpAddr::V4(Ipv4Addr::LOCALHOST));
 
     // 端口绑定策略：
     // 1. 先对默认端口重试几次（处理开发热重载或重启瞬间旧进程尚未完全释放的瞬态冲突）
@@ -879,7 +831,6 @@ pub async fn start_web_server(
     }
 
     let state = WebState {
-        aggregator,
         app_config,
         maa_state,
         events,
@@ -890,11 +841,6 @@ pub async fn start_web_server(
 
     // API 路由（统一附加来源白名单校验，拦截跨站请求与简单 POST CSRF）
     let api_routes = Router::new()
-        .route("/aggregator/fetch", post(handle_aggregator_fetch))
-        .route("/aggregator/icon", get(handle_aggregator_icon))
-        .route("/aggregator/mutate", post(handle_aggregator_mutate))
-        .route("/aggregator/status", get(handle_aggregator_status))
-        .route("/aggregator/cache/clear", post(handle_aggregator_clear))
         // 配置 & 接口
         .route("/interface", get(handle_get_interface))
         .route("/account-state", get(handle_get_account_state))
@@ -1008,14 +954,10 @@ pub async fn start_web_server(
     // 主路由：API + 静态前端页面
     let mut app: Router = Router::new().nest("/api", api_routes);
 
-    // dev 构建：反向代理到 Vite dev server，实现实时 HMR
+    // The local development server only serves API routes.
     #[cfg(debug_assertions)]
     {
-        log::info!(
-            "Web server [dev]: proxying frontend to Vite dev server at {}",
-            VITE_DEV_URL
-        );
-        app = app.fallback(serve_vite_proxy);
+        app = app.fallback(|| async { StatusCode::NOT_FOUND });
     }
 
     // release 构建：优先从基础目录（默认 exe 同目录，可被无头宿主 --base-dir 覆盖）的 dist/
@@ -2220,92 +2162,6 @@ async fn handle_clear_harvest_stats(
     .await
     .map(Json)
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
-}
-
-fn aggregator_http_error(error: AggregatorError) -> axum::response::Response {
-    (
-        StatusCode::from_u16(error.status).unwrap_or(StatusCode::BAD_GATEWAY),
-        Json(serde_json::json!({"error":error})),
-    )
-        .into_response()
-}
-async fn handle_aggregator_fetch(
-    State(state): State<WebState>,
-    payload: Result<Json<AggregatorFetchRequest>, axum::extract::rejection::JsonRejection>,
-) -> axum::response::Response {
-    let request = match payload {Ok(Json(r))=>r,Err(_)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":{"code":"INVALID_REQUEST","message":"Invalid aggregator request","retryAfterMs":0}}))).into_response()};
-    match state.aggregator.fetch(request).await {
-        Ok(r) => Json(r).into_response(),
-        Err(e) => aggregator_http_error(e),
-    }
-}
-async fn handle_aggregator_status(State(state): State<WebState>) -> impl IntoResponse {
-    Json(state.aggregator.status().await)
-}
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AggregatorIconQuery { name: String }
-async fn handle_aggregator_icon(State(state): State<WebState>, Query(query): Query<AggregatorIconQuery>) -> axum::response::Response {
-    match state.aggregator.get_icon(&query.name).await {
-        Ok(icon) => ([(header::CONTENT_TYPE, icon.mime_type), (header::CACHE_CONTROL, "public, max-age=31536000, immutable"), (header::X_CONTENT_TYPE_OPTIONS, "nosniff")], icon.bytes.clone()).into_response(),
-        Err(error) => aggregator_http_error(error),
-    }
-}
-async fn handle_aggregator_mutate(
-    State(state):State<WebState>,headers:HeaderMap,payload:Result<Json<AggregatorMutateRequest>,axum::extract::rejection::JsonRejection>
-)->axum::response::Response {
-    if !aggregator_mutation_origin_allowed(&headers) {
-        return (StatusCode::FORBIDDEN,Json(serde_json::json!({"error":{"code":"INVALID_ORIGIN","message":"Cross-origin mutation rejected","retryAfterMs":0}}))).into_response();
-    }
-    let request=match payload {Ok(Json(r))=>r,Err(_)=>return (StatusCode::BAD_REQUEST,Json(serde_json::json!({"error":{"code":"INVALID_REQUEST","message":"Invalid mutation request","retryAfterMs":0}}))).into_response()};
-    match state.aggregator.mutate(request).await {Ok(r)=>Json(r).into_response(),Err(e)=>aggregator_http_error(e)}
-}
-fn aggregator_mutation_origin_allowed(headers:&HeaderMap)->bool {
-    let Some(origin)=headers.get(header::ORIGIN).and_then(|v|v.to_str().ok()) else{return true;};
-    let Some(host)=headers.get(header::HOST).and_then(|v|v.to_str().ok()) else{return false;};
-    let Ok(uri)=origin.parse::<axum::http::Uri>() else{return false;};
-    if !matches!(uri.scheme_str(),Some("http"|"https")) {return false;}
-    if uri.authority().is_some_and(|a|a.as_str().eq_ignore_ascii_case(host)) {return true;}
-    #[cfg(debug_assertions)]
-    if uri.scheme_str()==Some("http") && uri.port_u16()==Some(1420) {
-        return host.parse::<axum::http::uri::Authority>().ok().is_some_and(|backend|uri.host().is_some_and(|h|h.eq_ignore_ascii_case(backend.host())));
-    }
-    false
-}
-
-#[cfg(test)]
-mod aggregator_route_tests {
-    use super::*;
-    #[test]
-    fn new_mutation_route_rejects_unrelated_browser_origins() {
-        let mut headers=HeaderMap::new();headers.insert(header::HOST,"localhost:12701".parse().unwrap());
-        assert!(aggregator_mutation_origin_allowed(&headers));
-        for origin in ["https://evil.example","null","file://","http://localhost.evil:12701"] {
-            headers.insert(header::ORIGIN,origin.parse().unwrap());assert!(!aggregator_mutation_origin_allowed(&headers));
-        }
-        headers.insert(header::ORIGIN,"http://localhost:12701".parse().unwrap());assert!(aggregator_mutation_origin_allowed(&headers));
-        #[cfg(debug_assertions)] {headers.insert(header::ORIGIN,"http://localhost:1420".parse().unwrap());assert!(aggregator_mutation_origin_allowed(&headers));}
-    }
-}
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct AggregatorClearRequest {
-    endpoint: Option<String>,
-}
-async fn handle_aggregator_clear(
-    State(state): State<WebState>,
-    body: axum::body::Bytes,
-) -> axum::response::Response {
-    let endpoint = if body.is_empty() { None } else {
-        match serde_json::from_slice::<AggregatorClearRequest>(&body) {
-            Ok(request) => request.endpoint,
-            Err(_) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error":{"code":"INVALID_REQUEST","message":"Invalid clear request","retryAfterMs":0}}))).into_response(),
-        }
-    };
-    match state.aggregator.clear(endpoint).await {
-        Ok(r) => Json(r).into_response(),
-        Err(e) => aggregator_http_error(e),
-    }
 }
 
 #[cfg(test)]

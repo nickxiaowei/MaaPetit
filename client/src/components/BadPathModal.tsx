@@ -1,12 +1,10 @@
 import { useTranslation } from 'react-i18next';
-import { Download } from 'lucide-react';
 import { exit } from '@tauri-apps/plugin-process';
 import { useAppStore } from '@/stores/appStore';
 import { flushFileLogs } from '@/utils/logger';
 
 export type BadPathType = 'root' | 'temp' | 'patch' | 'incomplete';
 
-const RELEASES_URL = 'https://github.com/architect9331/MaaPetit/releases';
 
 interface BadPathModalProps {
   show: boolean;
@@ -20,14 +18,6 @@ export function BadPathModal({ show, type }: BadPathModalProps) {
   const handleExit = async () => {
     await flushFileLogs(1500);
     await exit(0);
-  };
-
-  const handleOpenReleases = () => {
-    void import('@tauri-apps/plugin-opener')
-      .then(({ openUrl }) => openUrl(RELEASES_URL))
-      .catch(() => {
-        window.open(RELEASES_URL, '_blank', 'noopener,noreferrer');
-      });
   };
 
   if (!show) return null;
@@ -119,16 +109,6 @@ export function BadPathModal({ show, type }: BadPathModalProps) {
         ) : null}
 
         <div className="flex flex-wrap items-center gap-3 pt-2">
-          {showWindowsPackageGuide && (
-            <button
-              type="button"
-              onClick={handleOpenReleases}
-              className="mp-btn mp-btn-primary"
-            >
-              <Download className="w-4 h-4" />
-              <span>{t('badPath.downloadFull', '前往下载完整包')}</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={handleExit}

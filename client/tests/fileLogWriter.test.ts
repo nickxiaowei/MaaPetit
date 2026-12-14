@@ -149,10 +149,13 @@ describe('serialization and batching', () => {
 
   // 计划要求可复现的真实耗时对比：模拟 1ms 异步写盘，批量队列应远快于逐条写入。
   it('batches far more efficiently than one write per line', async () => {
+    // Windows may round 1 ms timers to 15.6 ms. Keep the large benchmark
+    // for standalone runs, and compare identical smaller loads locally.
+    const lines = process.env.MAAPETIT_LOCAL_TEST === '1' ? 50 : 500;
     const directFs = new FakeFs();
     directFs.writeDelayMs = 1;
     const directStart = Date.now();
-    for (let index = 0; index < 500; index += 1) {
+    for (let index = 0; index < lines; index += 1) {
       await directFs.writeTextFile(directFs.dir, `line-${index}\n`);
     }
     const directDuration = Date.now() - directStart;
@@ -162,14 +165,14 @@ describe('serialization and batching', () => {
     const writer = new FileLogWriter({ fs: batchFs, flushIntervalMs: 5 });
     await writer.startInit();
     const batchStart = Date.now();
-    for (let index = 0; index < 500; index += 1) {
+    for (let index = 0; index < lines; index += 1) {
       writer.enqueue('info', `line-${index}`);
     }
     await writer.flush(5000);
     const batchDuration = Date.now() - batchStart;
 
-    expect(directFs.writeCalls).toBe(500);
-    expect(batchFs.writeCalls).toBeLessThanOrEqual(20);
+    expect(directFs.writeCalls).toBe(lines);
+    expect(batchFs.writeCalls).toBeLessThanOrEqual(lines / 25);
     expect(batchDuration).toBeLessThan(directDuration / 2);
   }, 15_000);
 });

@@ -476,7 +476,7 @@ export const defaultWindowSize: WindowSize = {
 // 默认 MirrorChyan 设置
 export const defaultMirrorChyanSettings: MirrorChyanSettings = {
   channel: 'stable',
-  autoUpdate: true,
+  autoUpdate: false,
   autoCheckIntervalMinutes: 30,
 };
 
@@ -532,9 +532,9 @@ export const defaultConfig: MxuConfig = {
     lastCacheCleanupAt: 0,
     windowSize: defaultWindowSize,
     mirrorChyan: defaultMirrorChyanSettings,
-    helpImproveSoftware: true,
-    helpImproveUsageTelemetry: true,
-    helpImproveCoastalSamples: true,
+    helpImproveSoftware: false,
+    helpImproveUsageTelemetry: false,
+    helpImproveCoastalSamples: false,
   },
 };
 

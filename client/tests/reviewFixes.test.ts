@@ -11,8 +11,6 @@ import { STARSEA_OPTION_B_REGIONS } from '../src/components/handbook/starseaMapA
 import { StarseaMap } from '../src/components/handbook/StarseaMap';
 import { starMaps } from '../src/utils/handbookStarsea';
 import { applyTheme } from '../src/themes';
-import { InstallConfirmModal } from '../src/components/InstallConfirmModal';
-import { useAppStore } from '../src/stores/appStore';
 
 describe('devProjectFiles path whitelist & security boundaries', () => {
   let tmpRoot = '';
@@ -36,8 +34,11 @@ describe('devProjectFiles path whitelist & security boundaries', () => {
     writeFileSync(path.join(tmpRoot, 'docs', 'script.ts'), 'export {}');
     writeFileSync(path.join(tmpRoot, 'secret', 'config.json'), '{"token":"fixture"}');
     writeFileSync(path.join(outsideRoot, 'outside.json'), '{"outside":true}');
-    symlinkSync(path.join(tmpRoot, 'secret', 'config.json'), path.join(tmpRoot, 'tasks', 'link-secret.json'));
-    symlinkSync(path.join(outsideRoot, 'outside.json'), path.join(tmpRoot, 'tasks', 'link-outside.json'));
+    // Directory junctions exercise the same realpath boundary on Windows
+    // without requiring the Create symbolic links privilege.
+    const type = process.platform === 'win32' ? 'junction' : 'dir';
+    symlinkSync(path.join(tmpRoot, 'secret'), path.join(tmpRoot, 'tasks', 'hidden'), type);
+    symlinkSync(outsideRoot, path.join(tmpRoot, 'tasks', 'outside'), type);
   });
 
   afterAll(() => {
@@ -66,8 +67,8 @@ describe('devProjectFiles path whitelist & security boundaries', () => {
     expect(await resolveDevProjectFile(tmpRoot, '/interface.json.bak')).toBeNull();
     expect(await resolveDevProjectFile(tmpRoot, '/tasks/%2e%2e/secret/config.json')).toBeNull();
     expect(await resolveDevProjectFile(tmpRoot, '/tasks/../secret/config.json')).toBeNull();
-    expect(await resolveDevProjectFile(tmpRoot, '/tasks/link-secret.json')).toBeNull();
-    expect(await resolveDevProjectFile(tmpRoot, '/tasks/link-outside.json')).toBeNull();
+    expect(await resolveDevProjectFile(tmpRoot, '/tasks/hidden/config.json')).toBeNull();
+    expect(await resolveDevProjectFile(tmpRoot, '/tasks/outside/outside.json')).toBeNull();
     expect(await resolveDevProjectFile(tmpRoot, '/secret/config.json')).toBeNull();
     expect(await resolveDevProjectFile(tmpRoot, '/docs/script.ts')).toBeNull();
     expect(await resolveDevProjectFile(tmpRoot, '/%E0%A4%A')).toBeNull();
@@ -121,7 +122,7 @@ describe('Starsea Option B aspect-ratio stage & H83 asset calibration', () => {
   });
 });
 
-describe('Theme color-scheme, CSS contract & InstallConfirmModal', () => {
+describe('Theme color-scheme and CSS contract', () => {
   it('syncs documentElement colorScheme on applyTheme light/dark', () => {
     const prevDoc = globalThis.document;
     const styleProps: Record<string, string> = {};
@@ -166,39 +167,4 @@ describe('Theme color-scheme, CSS contract & InstallConfirmModal', () => {
     expect(indexCss).not.toContain('border-left: 3px solid var(--color-border)');
   });
 
-  it('renders neutral changelog prose without mp-welcome-prose and guards App installing mount', () => {
-    const prev = useAppStore.getState();
-    useAppStore.setState({
-      showInstallConfirmModal: true,
-      installStatus: 'idle',
-      justUpdatedInfo: {
-        previousVersion: '0.2.5',
-        newVersion: '0.2.6',
-        releaseNote: '> Note blockquote',
-      },
-    });
-    try {
-      // DialogFrame uses ModalPortal (document.body), so verify source contract for changelog prose & App mount
-      const modalSrc = readFileSync(new URL('../src/components/InstallConfirmModal.tsx', import.meta.url), 'utf8');
-      const appSrc = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
-      const workspaceSrc = readFileSync(
-        new URL('../src/components/shell/DesktopMainWorkspace.tsx', import.meta.url),
-        'utf8',
-      );
-      expect(modalSrc).not.toContain('mp-welcome-prose');
-      expect(modalSrc).toContain('data-mp-blocking-modal="true"');
-      expect(appSrc).toContain("showInstallConfirmModal || installStatus === 'installing'");
-      expect(workspaceSrc).toContain("preset.exportShareHint");
-      expect(workspaceSrc).toContain("preset.exportShareFooter");
-      expect(workspaceSrc).not.toContain("t('preset.exportHint')");
-      expect(workspaceSrc).toContain('projectInterface?.option');
-      expect(InstallConfirmModal).toBeTypeOf('function');
-    } finally {
-      useAppStore.setState({
-        showInstallConfirmModal: prev.showInstallConfirmModal,
-        installStatus: prev.installStatus,
-        justUpdatedInfo: prev.justUpdatedInfo,
-      });
-    }
-  });
 });

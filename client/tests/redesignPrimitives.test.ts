@@ -5,8 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   resolveExactItemIcon,
   STRUCTURED_ITEM_ALIASES,
-  WIKI_ICON_BASE,
-  WIKI_ICON_PATH,
 } from '../src/components/aggregator/aggregatorIcons';
 import { ItemIcon } from '../src/components/ui/ItemIcon';
 import { DialogFrame } from '../src/components/ui/DialogFrame';
@@ -48,9 +46,8 @@ describe('exact structured item icon resolution (no substring false hits)', () =
       const resolved = resolveExactItemIcon(alias);
       expect(resolved, alias).toBeDefined();
       expect(resolved?.label).toBe(target);
-      expect(resolved?.url).toBe(`/api/aggregator/icon?name=${encodeURIComponent(target)}`);
-      expect(resolved?.fallbackUrl.startsWith(WIKI_ICON_BASE)).toBe(true);
-      expect(WIKI_ICON_PATH.test(resolved!.fallbackUrl.slice(WIKI_ICON_BASE.length))).toBe(true);
+      expect(resolved?.url.startsWith('data:image/svg+xml,')).toBe(true);
+      expect(resolved?.fallbackUrl).toBe(resolved?.url);
     }
   });
 

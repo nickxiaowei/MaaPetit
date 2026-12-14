@@ -643,7 +643,7 @@ def set_game_keys(args):
 PAGE = {"type": "string", "description": "配置页名称，来自 get_setup_status"}
 TASK = {"type": "string", "description": "任务名，来自 list_tasks"}
 READ_TOOLS = {
-    "get_setup_status": (get_setup_status, "首先调用。返回版本、软件是否运行、能否写入、现有配置页和任务，以及开始前要向用户确认的事项。", {}, []),
+    "get_setup_status": (get_setup_status, "查询实际配置时先调用。返回版本、软件是否运行、能否写入、现有配置页和任务，以及开始前要向用户确认的事项。", {}, []),
     "list_tasks": (list_tasks, "列出面向用户的全部任务及其说明和选项。", {}, []),
     "get_task_options": (get_task_options, "返回任务的选项、可选值和默认值；提供 page 时同时返回当前值。", {"task": TASK, "page": PAGE}, ["task"]),
     "read_manual": (
@@ -654,11 +654,11 @@ READ_TOOLS = {
     ),
 }
 WRITE_TOOLS = {
-    "set_task_enabled": (set_task_enabled, "勾选或取消勾选任务。需要先取得用户同意。", {"page": PAGE, "task": TASK, "enabled": {"type": "boolean"}}, ["page", "task", "enabled"]),
-    "add_task": (add_task, "把任务添加到配置页末尾。需要先取得用户同意。", {"page": PAGE, "task": TASK}, ["page", "task"]),
-    "set_task_option": (set_task_option, "修改任务选项。switch 传布尔值，select 传 case 名，checkbox 传 case 名数组，input 传字段对象。需要先取得用户同意。",
+    "set_task_enabled": (set_task_enabled, "勾选或取消勾选任务。仅在用户已同意的范围内写入。", {"page": PAGE, "task": TASK, "enabled": {"type": "boolean"}}, ["page", "task", "enabled"]),
+    "add_task": (add_task, "把任务添加到配置页末尾。仅在用户已同意的范围内写入。", {"page": PAGE, "task": TASK}, ["page", "task"]),
+    "set_task_option": (set_task_option, "修改任务选项。switch 传布尔值，select 传 case 名，checkbox 传 case 名数组，input 传字段对象。仅在用户已同意的范围内写入。",
                         {"page": PAGE, "task": TASK, "option": {"type": "string"}, "value": {}}, ["page", "task", "option", "value"]),
-    "set_game_keys": (set_game_keys, "修改全局游戏键位选项（如 GameKey_Skip）。select 传 case 名到 value，input/hotkey 传字段对象到 value 或 values。需要先取得用户同意。",
+    "set_game_keys": (set_game_keys, "修改全局游戏键位选项（如 GameKey_Skip）。select 传 case 名到 value，input/hotkey 传字段对象到 value 或 values。仅在用户已同意的范围内写入。",
                       {"option": {"type": "string"}, "value": {}, "values": {"type": "object"}}, ["option"]),
 }
 ALLOW_WRITE = False
@@ -679,7 +679,7 @@ def handle(message):
     if method == "initialize":
         return {"protocolVersion": PROTOCOL_VERSION, "capabilities": {"tools": {}},
                 "serverInfo": {"name": "maapetit", "version": load_interface()["version"]},
-                "instructions": "帮助用户完成 MaaPetit 的首次配置。先调用 get_setup_status。修改配置前先说明要改什么并取得同意。这里不能启动任务或操作游戏。"}
+                "instructions": "帮助用户查阅手册和管理 MaaPetit 配置。通用说明直接查手册，涉及当前配置时先调用 get_setup_status。修改前说明范围并取得同意，已批准的同一组修改无需逐项重复确认。保留其他设置，写入后回读核对。不得操作游戏、启动任务、读取登录信息或代为确认使用须知。"}
     if method == "ping":
         return {}
     if method == "tools/list":

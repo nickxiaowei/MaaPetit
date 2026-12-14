@@ -21,10 +21,6 @@ export default defineConfig({
       { find: /^@\/themes$/, replacement: fromRoot('./tests/stubs/themes.ts') },
       { find: /^@\/services\/maaService$/, replacement: fromRoot('./tests/stubs/maaService.ts') },
       {
-        find: /^@\/services\/telemetryService$/,
-        replacement: fromRoot('./tests/stubs/telemetryService.ts'),
-      },
-      {
         find: /^@\/services\/appearanceStorage$/,
         replacement: fromRoot('./tests/stubs/appearanceStorage.ts'),
       },

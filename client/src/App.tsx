@@ -32,23 +32,6 @@ import {
 import type { ConfigRecoveryNotice } from '@/services';
 import { clearIconDataUrlCache, loadIconAsDataUrl } from '@/services/contentResolver';
 import * as wsService from '@/services/wsService';
-import {
-  peekUpdateCompleteInfo,
-  getLastSeenAppVersion,
-  setLastSeenAppVersion,
-  resolveUpdateCompletion,
-  getPendingUpdateInfo,
-  clearPendingUpdateInfo,
-  isDebugVersion,
-} from '@/services/updateService';
-import {
-  checkForSilentUpdate,
-  MANDATORY_AUTO_UPDATE_INTERVAL_MINUTES,
-  scheduleAutoUpdateChecks,
-  setAutoTaskLaunchPending,
-  tryAutoInstallUpdate,
-} from '@/services/silentUpdater';
-import { initTelemetry, isTelemetryBlockedByBuild } from '@/services/telemetryService';
 import { useTranslation } from 'react-i18next';
 import { invoke } from '@tauri-apps/api/core';
 import { useShallow } from 'zustand/react/shallow';
@@ -57,7 +40,7 @@ import { flushFileLogs, logClientDiagnosticContext, loggers } from '@/utils/logg
 import { collectRuntimeDiagnosticContext } from '@/utils/diagnosticContext';
 import { setBackendPort, getApiBase, apiGet } from '@/utils/backendApi';
 import { getAllLogsFromBackend, type LogEntryDto } from '@/utils/logStdout';
-import { cleanupExpiredLogs, cleanupOrphanCache, trimLogBudgets } from '@/utils/logRetention';
+import { cleanupExpiredLogs, trimLogBudgets } from '@/utils/logRetention';
 import { useMaaCallbackLogger, useMaaAgentLogger } from '@/utils/useMaaCallbackLogger';
 import { subscribeBackendEvent } from '@/utils/backendEvent';
 import i18n, { getInterfaceLangKey } from '@/i18n';
@@ -110,16 +93,10 @@ const LazyTaskStatsPage = lazy(async () => {
   const module = await import('@/components/TaskStatsPage');
   return { default: module.TaskStatsPage };
 });
-const LazyAggregatorPage = lazy(() => import('@/components/AggregatorPage'));
 
 const LazyAutoWelcomeDialog = lazy(async () => {
   const module = await import('@/components/WelcomeDialog');
   return { default: module.AutoWelcomeDialog };
-});
-
-const LazyInstallConfirmModal = lazy(async () => {
-  const module = await import('@/components/InstallConfirmModal');
-  return { default: module.InstallConfirmModal };
 });
 
 const LazyVCRedistModal = lazy(async () => {
@@ -228,14 +205,7 @@ function App() {
     sidePanelExpanded: _sidePanelExpanded,
     setWindowSize: setWindowSizeStore,
     setWindowPosition: setWindowPositionStore,
-    setUpdateInfo,
     restoreBackendStates,
-    setDownloadStatus,
-    setDownloadSavePath,
-    setJustUpdatedInfo,
-    setShowInstallConfirmModal,
-    showInstallConfirmModal,
-    installStatus,
     showAddTaskPanel,
     setShowAddTaskPanel,
     rightPanelWidth: _rightPanelWidth,
@@ -266,14 +236,7 @@ function App() {
       sidePanelExpanded: state.sidePanelExpanded,
       setWindowSize: state.setWindowSize,
       setWindowPosition: state.setWindowPosition,
-      setUpdateInfo: state.setUpdateInfo,
       restoreBackendStates: state.restoreBackendStates,
-      setDownloadStatus: state.setDownloadStatus,
-      setDownloadSavePath: state.setDownloadSavePath,
-      setJustUpdatedInfo: state.setJustUpdatedInfo,
-      setShowInstallConfirmModal: state.setShowInstallConfirmModal,
-      showInstallConfirmModal: state.showInstallConfirmModal,
-      installStatus: state.installStatus,
       showAddTaskPanel: state.showAddTaskPanel,
       setShowAddTaskPanel: state.setShowAddTaskPanel,
       rightPanelWidth: state.rightPanelWidth,
@@ -372,63 +335,6 @@ function App() {
   }, [setCurrentPage]);
 
   const initialized = useRef(false);
-  const [updateStartupReady, setUpdateStartupReady] = useState(false);
-  useEffect(() => {
-    if (
-      !updateStartupReady
-      || loadingState !== 'success'
-      || !isTauri()
-      || import.meta.env.DEV
-      || isDebugVersion(projectInterface?.version)
-    ) {
-      return;
-    }
-
-    return scheduleAutoUpdateChecks(
-      () => checkForSilentUpdate(),
-      MANDATORY_AUTO_UPDATE_INTERVAL_MINUTES,
-    );
-  }, [
-    updateStartupReady,
-    loadingState,
-    projectInterface?.version,
-  ]);
-
-  // 监听任务 / 常驻辅助空闲与更新下载完成，空闲后自动安装并重启
-  useEffect(() => {
-    if (!isTauri() || import.meta.env.DEV || isDebugVersion(projectInterface?.version)) {
-      return;
-    }
-    const unsubApp = useAppStore.subscribe((state, prev) => {
-      const wasRunning = prev.instances.some((i) => i.isRunning);
-      const nowRunning = state.instances.some((i) => i.isRunning);
-      const downloadJustCompleted =
-        prev.downloadStatus !== 'completed' && state.downloadStatus === 'completed';
-      if ((wasRunning && !nowRunning) || downloadJustCompleted) {
-        void tryAutoInstallUpdate();
-      }
-    });
-    const unsubExploration = useExplorationStore.subscribe((state, prev) => {
-      const wasBusy = prev.status === 'running' || prev.status === 'starting' || prev.status === 'stopping';
-      const nowBusy = state.status === 'running' || state.status === 'starting' || state.status === 'stopping';
-      if (wasBusy && !nowBusy) {
-        void tryAutoInstallUpdate();
-      }
-    });
-    // 兜底覆盖钓鱼/窗口保留等非 Store 繁忙态释放后的自动安装
-    const idlePoll = window.setInterval(() => {
-      const state = useAppStore.getState();
-      if (state.downloadStatus === 'completed' && state.installStatus === 'idle') {
-        void tryAutoInstallUpdate();
-      }
-    }, 3000);
-    return () => {
-      unsubApp();
-      unsubExploration();
-      window.clearInterval(idlePoll);
-    };
-  }, [projectInterface?.version]);
-
   // 设置窗口标题（根据 ProjectInterface V2 协议）
   useEffect(() => {
     if (!projectInterface) return;
@@ -570,31 +476,6 @@ function App() {
       const migratedFlows = config.instances.length || config.recentlyClosed?.length
         ? importConfig(config)
         : [];
-
-      // 初始化匿名遥测（仅当 interface 声明了 telemetry.sentry.dsn 且非调试 / 开发版本）
-      // 即便用户当前关闭，也传入配置以便后端缓存，用户在设置中开启时无需重启
-      const sentryCfg = result.interface.telemetry?.sentry;
-      if (sentryCfg?.dsn && !isTelemetryBlockedByBuild(result.interface)) {
-        const mxuVersion = typeof __MXU_VERSION__ !== 'undefined' ? __MXU_VERSION__ : '0.0.0';
-        const appName = result.interface.name;
-        const appVersion = result.interface.version ?? '0.0.0';
-        const channel = config.settings.mirrorChyan?.channel ?? 'production';
-        void initTelemetry({
-          dsn: sentryCfg.dsn,
-          enabled: config.settings.helpImproveSoftware ?? true,
-          routeTelemetryEnabled: false,
-          release: `MXU@${mxuVersion}+${appName}@${appVersion}`,
-          environment: sentryCfg.environment ?? channel,
-          tracing: sentryCfg.tracing ?? true,
-          tracesSampleRate: sentryCfg.traces_sample_rate ?? 1.0,
-          nodeTraceSampleRate: sentryCfg.node_trace_sample_rate ?? 1.0,
-          failureAttachmentsSampleRate: sentryCfg.failure_attachments_sample_rate ?? 1.0,
-          failureUploadEndpoint: sentryCfg.failure_upload_endpoint ?? '',
-          appName,
-          appVersion,
-          mxuVersion,
-        });
-      }
 
       // 应用保存的窗口大小和位置
       if (config.settings.windowSize) {
@@ -780,16 +661,7 @@ function App() {
               toast.error(failure.message, {
                 id: 'maafw-load-failure',
                 duration: Infinity,
-                action: failure.recovery === 'download_full_package'
-                  ? {
-                    label: t('framework.downloadFullPackage', '下载完整包'),
-                    onClick: () => {
-                      void import('@tauri-apps/plugin-opener')
-                        .then(({ openUrl }) => openUrl('https://github.com/architect9331/MaaPetit/releases'))
-                        .catch((error) => log.warn('打开下载页面失败:', error));
-                    },
-                  }
-                  : {
+                action: {
                     label: t('common.retry', '重试'),
                     onClick: () => {
                       void maaService.init()
@@ -943,89 +815,18 @@ function App() {
       const dispatchPendingAutoStartTasks = () => {
         if (!autoStartTasksPending) return;
         autoStartTasksPending = false;
-        setAutoTaskLaunchPending(true);
         setTimeout(() => {
           document.dispatchEvent(
             new CustomEvent('mxu-start-tasks', {
               detail: {
                 source: 'autostart',
-                onSettled: () => {
-                  setAutoTaskLaunchPending(false);
-                },
               },
             }),
           );
         }, 500);
       };
 
-      // Interactive startup alone consumes update notes. Unattended startup preserves them.
-      const autoStart = useAppStore.getState().isAutoStartMode;
-      const currentVersionNow = result.interface.version || '';
-      if (!autoStart && currentVersionNow && !isDebugVersion(currentVersionNow)) {
-        const pending = peekUpdateCompleteInfo();
-        const lastSeen = getLastSeenAppVersion();
-        let changelog = '';
-        if (isTauri() && (!pending?.releaseNote || lastSeen !== currentVersionNow)) {
-          try {
-            changelog = await invoke<string>('read_local_file', { filename: 'CHANGELOG.md' });
-          } catch {
-            /* notes are optional */
-          }
-        }
-        const complete = resolveUpdateCompletion(currentVersionNow, lastSeen, pending, changelog, false);
-        if (complete) {
-          setJustUpdatedInfo(complete);
-          setShowInstallConfirmModal(true);
-          clearPendingUpdateInfo();
-        } else if (currentVersionNow && !isDebugVersion(currentVersionNow)) {
-          setLastSeenAppVersion(currentVersionNow);
-        }
-      }
-
-      // 检查是否有待安装的更新（上次下载完成但未安装）
-      // 调试版本跳过待安装更新检测
-      let pendingUpdatePath: string | null = null;
-      let hasPendingUpdate = false;
-      if (!isDebugVersion(result.interface.version)) {
-        const pendingUpdate = await getPendingUpdateInfo(result.interface.version);
-        if (pendingUpdate) {
-          pendingUpdatePath = pendingUpdate.downloadSavePath ?? null;
-          hasPendingUpdate = true;
-          if (isTauri()) {
-            void cleanupOrphanCache(pendingUpdatePath);
-          }
-          log.info('检测到待安装更新:', pendingUpdate.versionName);
-          // 恢复更新状态
-          setUpdateInfo({
-            hasUpdate: true,
-            versionName: pendingUpdate.versionName,
-            releaseNote: pendingUpdate.releaseNote,
-            channel: pendingUpdate.channel,
-            fileSize: pendingUpdate.fileSize,
-            updateType: pendingUpdate.updateType,
-            downloadSource: pendingUpdate.downloadSource,
-            fullPackage: pendingUpdate.fullPackage,
-          });
-          setDownloadSavePath(pendingUpdate.downloadSavePath);
-          useAppStore.getState().resetInstallState();
-          setDownloadStatus('completed');
-        }
-      }
-
-      if (isTauri()) {
-        void cleanupOrphanCache(pendingUpdatePath);
-      }
-
-      // 启动时若已有下载好的待安装包，先自动安装并重启到新版本再执行任务；失败或外部安装程序时再继续启动任务。
-      if (hasPendingUpdate && isTauri() && !import.meta.env.DEV) {
-        const installed = await tryAutoInstallUpdate();
-        if (installed && useAppStore.getState().installStatus === 'completed') {
-          return;
-        }
-      }
-
       dispatchPendingAutoStartTasks();
-      setUpdateStartupReady(true);
     } catch (err) {
       log.error('加载 interface.json 失败:', err);
       setErrorMessage(err instanceof Error ? err.message : t('taskRuntime.loadFailed'));
@@ -1764,12 +1565,6 @@ function App() {
         </Suspense>
       )}
 
-      {(showInstallConfirmModal || installStatus === 'installing') && (
-        <Suspense fallback={null}>
-          <LazyInstallConfirmModal />
-        </Suspense>
-      )}
-
       {showVCRedistModal && (
         <Suspense fallback={null}>
           <LazyVCRedistModal
@@ -1811,7 +1606,7 @@ function App() {
         topBanner={desktopTopBanner}
         globalModals={globalModals}
         mainWorkspace={<DesktopMainWorkspace />}
-        aggregatorView={<LazyAggregatorPage />}
+        aggregatorView={null}
         statisticsView={
           <div key="statistics-page" className="flex-1 min-h-0 flex flex-col">
             <LazyTaskStatsPage onClose={() => setCurrentPage('main')} />

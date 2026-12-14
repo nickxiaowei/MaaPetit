@@ -6,7 +6,6 @@ from copy import copy
 from contextlib import contextmanager
 from contextvars import ContextVar
 from threading import Event
-import time
 import traceback
 from typing import TYPE_CHECKING, Any, TypeVar
 from maapetit.agent.debug_hud import debug_hud_scope, finish_scope as finish_debug_hud
@@ -14,7 +13,6 @@ from maapetit.agent.performance import action_profile
 from maapetit.agent.message_log import message_scope
 from maapetit.agent.navigation.models import GameWindowClosed, NavigationError
 from maapetit.agent.task_control import TaskStopped, task_session
-from maapetit.agent.telemetry import emit_env_profile_once, emit_event, telemetry_scope
 
 from maa.agent.agent_server import AgentServer
 from maa.custom_action import CustomAction
@@ -33,17 +31,6 @@ _RecognitionT = TypeVar("_RecognitionT", bound=CustomRecognition)
 _LOCAL_REGISTRATION = ContextVar("local_action_registration", default=False)
 _ACTION_TYPES = {}
 _RECOGNITION_TYPES = {}
-_TELEMETRY_SILENT_ACTIONS = frozenset(
-    {
-        "LogMessageAction",
-        "InspectUIAction",
-        "PressConfiguredKeyAction",
-        "maapetit.daily_config",
-        "maapetit.feature_settings",
-        "maapetit.game_key",
-    }
-)
-
 
 @contextmanager
 def local_registration(resource: Resource) -> Generator[dict[str, Any], None, None]:
@@ -97,8 +84,7 @@ def agent_action(
             task_id = getattr(getattr(argv, "task_detail", None), "task_id", 0)
             succeeded = False
             outcome = "failed"
-            started_at = time.monotonic()
-            with action_profile(argv.node_name) as profile, message_scope(argv.node_name), debug_hud_scope(name, argv.node_name), telemetry_scope() as t_metrics:
+            with action_profile(argv.node_name) as profile, message_scope(argv.node_name), debug_hud_scope(name, argv.node_name):
                 try:
                     with task_session(context, task_id) as session:
                         saved = session.evidence.saved if session else 0
@@ -154,26 +140,6 @@ def agent_action(
                     return False
                 finally:
                     finish_debug_hud(outcome)
-                    if name not in _TELEMETRY_SILENT_ACTIONS:
-                        try:
-                            duration_s = round(max(0.0, time.monotonic() - started_at), 1)
-                            summary_data = {
-                                "action": str(name),
-                                "node": str(argv.node_name or ""),
-                                "outcome": outcome,
-                                "duration_s": duration_s,
-                                "early_stop": bool(outcome == "stopped" and duration_s <= 60.0),
-                            }
-                            if t_metrics:
-                                summary_data["metrics"] = dict(t_metrics)
-                            emit_event("task_summary", summary_data)
-                            task_ctrl = getattr(getattr(context, "tasker", None), "controller", None)
-                            if task_ctrl is not None:
-                                emit_env_profile_once(controller=task_ctrl)
-                            else:
-                                emit_env_profile_once()
-                        except Exception:
-                            pass
                     # Startup is a prerequisite for the entire queue. Ordinary
                     # actions retain their existing skip-on-failure behavior.
                     if stop_on_failure and not succeeded:

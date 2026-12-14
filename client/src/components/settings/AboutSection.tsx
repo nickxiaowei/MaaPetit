@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, ExternalLink } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import clsx from 'clsx';
-import { openUrl } from '@tauri-apps/plugin-opener';
 
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
 import { ManualWelcomeDialog } from '@/components/WelcomeDialog';
 import { getInterfaceLangKey } from '@/i18n';
-import { isTauri, loggers } from '@/utils';
 import {
   resolveContent,
   loadIconAsDataUrl,
@@ -49,10 +47,6 @@ export function AboutSection() {
 
   const projectName =
     resolveI18nText(projectInterface?.label, translations) || projectInterface?.name || 'MXU';
-  const officialRepositoryUrl = 'https://github.com/architect9331/MaaPetit';
-  const repositoryUrl = projectInterface?.github || officialRepositoryUrl;
-  //   const version = projectInterface?.version || '0.1.0';
-
   // 解析内容（支持文件路径、URL、国际化）
   useEffect(() => {
     if (!projectInterface) {
@@ -83,17 +77,6 @@ export function AboutSection() {
       cancelled = true;
     };
   }, [projectInterface, langKey, basePath, translations]);
-
-  const handleOpenExternalLink = useCallback(
-    (e: React.MouseEvent<HTMLAnchorElement>, url: string) => {
-      if (!isTauri()) return;
-      e.preventDefault();
-      openUrl(url).catch((err) => {
-        loggers.ui.error('Failed to open external URL in AboutSection:', err);
-      });
-    },
-    [],
-  );
 
   // 渲染 Markdown 内容
   const renderMarkdown = (content: string) => {
@@ -164,24 +147,6 @@ export function AboutSection() {
                 {t('welcome.viewAgain')}
               </button>
             )}
-            <a
-              href={repositoryUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={t('about.supportProjectHint', { projectName })}
-              onClick={(event) => {
-                if (isTauri()) {
-                  event.preventDefault();
-                  void openUrl(repositoryUrl).catch((error) => {
-                    loggers.ui.error('打开项目仓库失败:', error);
-                  });
-                }
-              }}
-              className="mp-btn mp-btn-sm mp-btn-primary"
-            >
-              <span>{t('about.supportProject')}</span>
-              <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
-            </a>
           </div>
         </div>
       </div>
@@ -190,26 +155,6 @@ export function AboutSection() {
       <div className="rounded-[8px] border border-error/25 bg-error/6 px-4 py-3.5 space-y-1.5">
         <div className="text-sm font-bold text-error">{t('about.freeNoticeTitle')}</div>
         <p className="text-[13px] leading-5 text-text-primary">{t('about.freeNoticeBody')}</p>
-        <p className="text-xs leading-5 text-text-secondary">
-          {t('about.freeNoticeChannels')}{' '}
-          <a
-            href={officialRepositoryUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(event) => {
-              if (isTauri()) {
-                event.preventDefault();
-                void openUrl(officialRepositoryUrl).catch((error) => {
-                  loggers.ui.error('打开项目仓库失败:', error);
-                });
-              }
-            }}
-            className="font-mono text-accent hover:underline break-all"
-          >
-            {officialRepositoryUrl}
-          </a>
-        </p>
-        <p className="text-xs leading-5 text-text-muted">{t('about.freeNoticeMirrorNote')}</p>
       </div>
 
       {/* 联系方式与许可证（上下两行左对齐） */}
@@ -243,26 +188,7 @@ export function AboutSection() {
 
       {/* 底部居中声明（固定贴底） */}
       <footer className="mt-auto pt-4 border-t border-border text-center text-xs text-text-muted">
-        Powered by{' '}
-        <a
-          href="https://maafw.xyz"
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => handleOpenExternalLink(e, 'https://maafw.xyz')}
-          className="text-accent font-medium hover:underline"
-        >
-          MaaFramework
-        </a>
-        {' & '}
-        <a
-          href="https://github.com/MistEO/MXU"
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => handleOpenExternalLink(e, 'https://github.com/MistEO/MXU')}
-          className="text-accent font-medium hover:underline"
-        >
-          MXU
-        </a>
+        Powered by MaaFramework &amp; MXU
       </footer>
 
       {showWelcomeDialog && projectInterface?.welcome && (

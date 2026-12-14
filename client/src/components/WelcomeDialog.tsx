@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { openUrl } from '@tauri-apps/plugin-opener';
 import { useAppStore } from '@/stores/appStore';
 import {
   markdownToHtml,
@@ -10,7 +9,7 @@ import {
   resolveI18nText,
 } from '@/services/contentResolver';
 import { getInterfaceLangKey } from '@/i18n';
-import { isTauri, loggers } from '@/utils';
+import { loggers } from '@/utils';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 
 type WelcomeContentState =
@@ -151,18 +150,6 @@ function WelcomeDialogView({
       ) : (
         <div
           className="max-w-none mp-welcome-prose"
-          onClick={(event) => {
-            if (!isTauri()) return;
-            const target = event.target as HTMLElement | null;
-            const anchor = target?.closest('a');
-            const href = anchor?.getAttribute('href');
-            if (href && /^https?:\/\//i.test(href)) {
-              event.preventDefault();
-              void openUrl(href).catch((err) => {
-                loggers.ui.error('打开欢迎页链接失败:', err);
-              });
-            }
-          }}
           dangerouslySetInnerHTML={{ __html: html }}
         />
       )}

@@ -5,7 +5,6 @@ import clsx from 'clsx';
 
 import { useAppStore } from '@/stores/appStore';
 import { useShallow } from 'zustand/react/shallow';
-import { isTelemetryBlockedByBuild } from '@/services/telemetryService';
 import { defaultAddTaskPanelHeight, defaultWindowSize } from '@/types/config';
 import { isTauri, isWindowsOS } from '@/utils/paths';
 import { SwitchButton } from '@/components/FormControls';
@@ -45,12 +44,6 @@ export function GeneralSection() {
     autoStartRemovedInstanceName,
     autoClearLogsOnLaunch,
     setAutoClearLogsOnLaunch,
-    helpImproveSoftware,
-    helpImproveUsageTelemetry,
-    helpImproveCoastalSamples,
-    setHelpImproveSoftware,
-    setHelpImproveUsageTelemetry,
-    setHelpImproveCoastalSamples,
     projectInterface,
     backendOS,
   } = useAppStore(
@@ -84,12 +77,6 @@ export function GeneralSection() {
       autoStartRemovedInstanceName: state.autoStartRemovedInstanceName,
       autoClearLogsOnLaunch: state.autoClearLogsOnLaunch,
       setAutoClearLogsOnLaunch: state.setAutoClearLogsOnLaunch,
-      helpImproveSoftware: state.helpImproveSoftware,
-      helpImproveUsageTelemetry: state.helpImproveUsageTelemetry,
-      helpImproveCoastalSamples: state.helpImproveCoastalSamples,
-      setHelpImproveSoftware: state.setHelpImproveSoftware,
-      setHelpImproveUsageTelemetry: state.setHelpImproveUsageTelemetry,
-      setHelpImproveCoastalSamples: state.setHelpImproveCoastalSamples,
       projectInterface: state.projectInterface,
       backendOS: state.backendOS,
     })),
@@ -103,7 +90,6 @@ export function GeneralSection() {
   }, [setFishingOverlayPreview]);
 
   // 调试 / 开发版本禁用遥测开关（不可开启）
-  const telemetryBlocked = isTelemetryBlockedByBuild(projectInterface);
 
   // 开机自启动状态（直接从 Tauri 插件查询，不走 store）
   const [autoStartEnabled, setAutoStartEnabled] = useState(false);
@@ -336,71 +322,6 @@ export function GeneralSection() {
             <SwitchButton
               value={confirmBeforeDelete}
               onChange={(v) => setConfirmBeforeDelete(v)}
-            />
-          </div>
-        </div>
-      </div>
-
-      {/* 帮助改进软件（三个独立子开关） */}
-      <div className="mp-card">
-        <div className="mp-card-head">
-          <div className="inline-flex items-center gap-1">
-            <h3 className="mp-card-title">{t('settings.helpImproveSoftware')}</h3>
-            <HelpTip
-              alwaysVisible
-              content={
-                telemetryBlocked
-                  ? t('settings.helpImproveSoftwareDisabledHint')
-                  : '自动遮罩右下角 UID，可随时独立开关'
-              }
-            />
-          </div>
-        </div>
-
-        <div className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">
-              <span>{t('settings.helpImproveDiagnostics')}</span>
-              <HelpTip alwaysVisible content={t('settings.helpImproveDiagnosticsHint')} />
-            </div>
-          </div>
-          <div className="mp-set-row-right">
-            <SwitchButton
-              value={telemetryBlocked ? false : helpImproveSoftware}
-              disabled={telemetryBlocked}
-              onChange={(v) => setHelpImproveSoftware(v)}
-            />
-          </div>
-        </div>
-
-        <div className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">
-              <span>{t('settings.helpImproveUsageTelemetry')}</span>
-              <HelpTip alwaysVisible content={t('settings.helpImproveUsageTelemetryHint')} />
-            </div>
-          </div>
-          <div className="mp-set-row-right">
-            <SwitchButton
-              value={telemetryBlocked ? false : helpImproveUsageTelemetry}
-              disabled={telemetryBlocked}
-              onChange={(v) => setHelpImproveUsageTelemetry(v)}
-            />
-          </div>
-        </div>
-
-        <div className="mp-set-row">
-          <div className="mp-set-row-left">
-            <div className="mp-set-row-label">
-              <span>{t('settings.helpImproveCoastalSamples')}</span>
-              <HelpTip alwaysVisible content={t('settings.helpImproveCoastalSamplesHint')} />
-            </div>
-          </div>
-          <div className="mp-set-row-right">
-            <SwitchButton
-              value={telemetryBlocked ? false : helpImproveCoastalSamples}
-              disabled={telemetryBlocked}
-              onChange={(v) => setHelpImproveCoastalSamples(v)}
             />
           </div>
         </div>

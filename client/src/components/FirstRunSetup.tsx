@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertCircle,
-  ArrowUpRight,
   Check,
   ChevronRight,
   Info,
@@ -31,7 +30,6 @@ import type { PresetItem } from '@/types/interface';
 
 /** Raise this and the copy in App.tsx when the notice changes materially. */
 const SETUP_VERSION = 1;
-const REPO_URL = 'https://github.com/architect9331/MaaPetit';
 const WIZARD_TEMP_IDS_STORAGE_KEY = 'maapetit-first-run-wizard-ids';
 
 function readPersistedWizardIds(): string[] {
@@ -320,14 +318,6 @@ export function FirstRunSetup() {
     }
   }, [ensureStarterInstances, finish, hdrBrightness, hdrCaptureMode, selectedWindow, t, win32Controller]);
 
-  const openRepo = () => {
-    void import('@tauri-apps/plugin-opener')
-      .then(({ openUrl }) => openUrl(REPO_URL))
-      .catch(() => {
-        window.open(REPO_URL, '_blank', 'noopener,noreferrer');
-      });
-  };
-
   const stepLabels = steps.map((s) => {
     if (s === 'notice') return t('firstRun.stepNotice');
     if (s === 'presets') return t('firstRun.stepSelectPresets', '选择初始自动流');
@@ -463,14 +453,6 @@ export function FirstRunSetup() {
                     </strong>
                   </p>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5 text-xs">
-                    <button
-                      type="button"
-                      onClick={openRepo}
-                      className="inline-flex items-center gap-1 text-accent font-semibold hover:underline"
-                    >
-                      <span>{t('firstRun.githubRepo', 'GitHub 官方仓库')}</span>
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                    </button>
                     <span className="text-text-secondary font-medium tabular-nums">
                       {t(
                         'firstRun.qqGroup',

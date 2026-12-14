@@ -1,5 +1,7 @@
 # 系统架构
 
+> dev_offline 不提供自动更新、遥测、上传或局域网访问。下文涉及这些功能的说明仅描述上游架构。
+
 MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理、实时日志与离线规划工作台；Tauri Rust 宿主管理原生控制器生命周期、HDR GPU 色调映射、鼠标钩子与局域网 Web 服务；MaaFramework 负责窗口截图分发、OCR 与流水线调度；Python Agent 子进程承载具体的游戏视觉识别、3D 寻路与输入控制。
 
 ## 四层协作拓扑
@@ -63,7 +65,7 @@ MaaPetit 运行期由四个层次协同工作：前端界面负责配置管理�
 
 ### HDR WGC FP16 + GPU 色调映射管线（`src/hdr/`）
 
-Windows 开启系统 HDR 后，传统 8-bit 截图路径会出现高光裁切、UI 发白或偏色，导致模板匹配和鱼影/火焰颜色识别失效。`client/src-tauri/src/hdr/` 用 7 个文件实现了零额外第三方 crate 的 GPU 色调映射控制器：
+Windows 开启系统 HDR 后，传统 8-bit 截图路径会出现高光裁切、UI 发白或偏色，导致模板匹配和鱼影/火焰颜色识别失效。`client/src-tauri/crates/maapetit-core/src/hdr/` 用 7 个文件实现了零额外第三方 crate 的 GPU 色调映射控制器：
 
 | 文件 | 核心职责与实现机制 |
 | --- | --- |
@@ -101,7 +103,7 @@ Python Agent 运行在独立子进程 `./python/python.exe -u -m maapetit.agent 
 `ForegroundSession` 解决用户切出游戏窗口时的误操作与超时误判问题：
 
 - 读取 `MaaPetit_FocusLost` 载体节点的 `mode` 参数（`pause` / `return` / `background`）。在默认的 `pause` 模式下，一旦检测到游戏离开前台，会话在安全检查点挂起等待，并将挂起时长计入 `paused_seconds`，使任务的有效超时（active-time deadline）自动顺延；恢复前台后递增 `generation` 并强制重新截帧，丢弃暂停前的陈旧图像。会话还通过锁保护暂停起止，并以 `active_seconds()` 无阻塞返回「单调时间减去已结算暂停与当前暂停」的有效时间快照，供定点、海岸巡逻与街市绕桥的钓鱼统计结算 `duration_secs`（常驻辅助仍沿用普通单调时钟），可安全用于嵌套回调与跨线程共享。
-- 首帧到达时调用 `validate_frame()` 配合 `game_view.py` 校验图像比例是否匹配当前 `GameDisplayProfile`（16:9 或 16:10），不兼容时立即释放所有按键、通知用户并调用 `post_stop()`，避免在错误坐标系下胡乱点击。
+- 首帧到达时调用 `validate_frame()` 配合 `game_view.py` 校验图像比例是否匹配当前 `GameDisplayProfile`（16:9、16:10 或 21:9），不兼容时立即释放所有按键、通知用户并调用 `post_stop()`，避免在错误坐标系下胡乱点击。
 - 在单个根任务作用域内缓存 `context.tasker.controller` 代理对象，防止重复查询底层属性导致输入适配器已持有的原生控制器句柄失效。
 
 ### 3. 低级鼠标守护与位移补偿（`mouse_guard.py`）

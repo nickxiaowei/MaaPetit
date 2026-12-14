@@ -1,8 +1,5 @@
 import iconPaths from '@/data/aggregatorWikiIcons.json';
 import type { AggregatorChannel } from '@/types/aggregator';
-import { getApiBase } from '@/utils/backendApi';
-import { isTauri } from '@/utils/paths';
-import { invoke } from '@tauri-apps/api/core';
 
 export interface AggregatorItemIcon { label: string; url: string; fallbackUrl: string }
 export type AggregatorIconInput = string | {
@@ -11,7 +8,13 @@ export type AggregatorIconInput = string | {
   crops?: readonly { crop: string }[];
 };
 
-export const WIKI_ICON_BASE = 'https://patchwiki.biligame.com/images/xbgd/';
+/** A deterministic local label replaces remote Wiki images. */
+export function localItemIcon(label: string): AggregatorItemIcon {
+  const glyph = Array.from(label)[0]?.match(/[\p{L}\p{N}]/u)?.[0] ?? '·';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="12" fill="#e3eee7"/><text x="24" y="33" text-anchor="middle" font-size="26" fill="#2f6953">${glyph}</text></svg>`;
+  const url = 'data:image/svg+xml,' + encodeURIComponent(svg) + '#' + encodeURIComponent(label);
+  return { label, url, fallbackUrl: url };
+}
 export const WIKI_ICON_PATH = /^[0-9a-f]\/[0-9a-f]{2}\/[A-Za-z0-9_-]+\.(?:png|webp|jpe?g)$/;
 const paths: Readonly<Record<string, string>> = iconPaths;
 const genericNames = new Set(['种子', '家具', '服饰', '物品', '围栏', '连衣裙', '连体裤', '材料', '菜品', '菜谱', '秘方', '图纸', '商品', '食物']);
@@ -44,7 +47,7 @@ function exact(name: string): AggregatorItemIcon | undefined {
   if (!name || genericNames.has(name) || socialOnly(name)) return;
   const label = Object.prototype.hasOwnProperty.call(paths, name) ? name : Object.prototype.hasOwnProperty.call(aliases, name) ? aliases[name] : name.replace(/色(?=雏菊|月季|百合|帝王花|向日葵|朱顶红)/g, '');
   const path = Object.prototype.hasOwnProperty.call(paths, label) ? paths[label] : '';
-  return WIKI_ICON_PATH.test(path) ? { label, url: `${typeof window === 'undefined' ? '/api' : getApiBase()}/aggregator/icon?name=${encodeURIComponent(label)}`, fallbackUrl: WIKI_ICON_BASE + path } : undefined;
+  return WIKI_ICON_PATH.test(path) ? localItemIcon(label) : undefined;
 }
 /** Strict exact-match + explicit structured alias lookup for crops, flowers, recipes and fishing UI. */
 export function resolveExactItemIcon(rawName: string): AggregatorItemIcon | undefined {
@@ -58,13 +61,7 @@ export function resolveExactItemIcon(rawName: string): AggregatorItemIcon | unde
   }
   return undefined;
 }
-/** Invoked only after the local HTTP image fails. No work happens during matching. */
 export async function aggregatorIconFallback(icon: AggregatorItemIcon): Promise<string> {
-  if (isTauri()) {
-    const result = await invoke<{ mimeType: string; dataBase64: string }>('aggregator_get_icon', { name: icon.label });
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(result.mimeType) || !/^[A-Za-z0-9+/=]+$/.test(result.dataBase64) || result.dataBase64.length > 2_800_000) throw new Error('Invalid icon response');
-    return `data:${result.mimeType};base64,${result.dataBase64}`;
-  }
   return icon.fallbackUrl;
 }
 function clean(name: string): string {
@@ -112,7 +109,7 @@ export function resolveAggregatorItemIcons(channel: AggregatorChannel, input: Ag
   const names = channel === 'vegetable_price' && typeof input !== 'string'
     ? (input.crops ?? []).map(crop => normalize(crop.crop)).filter(Boolean)
     : [normalize(typeof input === 'string' ? input : channel === 'featured_flower' ? input.flower ?? '' : input.item_name ?? '')];
-  const key = JSON.stringify([channel, names, typeof window === 'undefined' ? '/api' : getApiBase()]);
+  const key = JSON.stringify([channel, names]);
   const cached = cache.get(key); if (cached) return cached.map(icon => ({ ...icon }));
   const resolved: AggregatorItemIcon[] = [];
   for (const raw of names) {

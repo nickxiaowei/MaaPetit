@@ -1,5 +1,7 @@
 # Architecture
 
+> The dev_offline branch excludes automatic updates, telemetry, uploads and LAN access. References to those features below describe upstream only.
+
 MaaPetit runs as a single desktop process (`MaaPetit.exe`, built from the Tauri 2 Rust binary `mxu.exe`) paired with an isolated Python 3.12.10 Agent child process managed through MaaFramework IPC.
 
 ## Four-Layer System Diagram
@@ -62,7 +64,7 @@ The Rust backend coordinates native OS hooks, MaaFramework FFI lifetimes, remote
 - **`src/mouse_guard.rs`**: hosts a low-level Windows mouse hook (`WH_MOUSE_LL`) controlled over named shared memory (`"MPMG"`, magic `0x4D50_4D47`) so background synthetic clicks are never deflected by physical mouse movement.
 - **`src/webview2/`**: detects missing Microsoft Edge WebView2 runtimes on clean Windows installations (`detection.rs`, `dialog.rs`, `install.rs`) and guides bootstrap installation.
 
-### HDR WGC FP16 + GPU Tone Mapping (`client/src-tauri/src/hdr/`)
+### HDR WGC FP16 + GPU Tone Mapping (`client/src-tauri/crates/maapetit-core/src/hdr/`)
 
 Standard 8-bit window capture blows out highlights and shifts UI template colors when Windows HDR is active. `src/hdr/` solves this inside Rust without external build tools:
 

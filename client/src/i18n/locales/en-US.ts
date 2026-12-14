@@ -2047,10 +2047,10 @@ export default {
     allowWriteHint:
       'Generates a command that can edit task selections and options. Auto-backs up before writing and requires MaaPetit to be closed; AI cannot start tasks or control the game.',
     codexTitle: 'Codex (~/.codex/config.toml)',
-    skillTitle: 'Skill: Copy to ~/.claude/skills or ~/.codex/skills',
+    skillTitle: 'Skill: Copy to ~/.claude/skills or ~/.agents/skills',
     promptTitle: 'Then try asking',
     promptSample:
-      'Use maapetit to help me set up MaaPetit for Petit Planet dailies and enable Resident Auto-Dialogue.',
+      'Use MaaPetit MCP to review my dailies and Resident Auto-Dialogue. Keep other settings intact. Propose changes, wait for my consent, then save and verify them. In read-only mode, give me the steps.',
     copy: 'Copy',
     copied: 'Copied',
     copyAria: 'Copy {{title}}',
@@ -2657,7 +2657,7 @@ export default {
     defaultAccount: 'Default Record',
     activeTag: 'Active',
     refresh: 'Refresh',
-    refreshTooltip: 'Fetch latest gift codes from the online API and refresh redemption status',
+    refreshTooltip: 'Reload local gift codes and redemption status',
     sourceRemote: 'Online API',
     sourceCache: 'Local Cache',
     sourceBuiltin: 'Built-in Fallback',

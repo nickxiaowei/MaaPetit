@@ -1,7 +1,6 @@
-//! Online redeem-code catalog (with local cache + built-in fallback) and UID-scoped redemption state.
+//! Local redeem-code catalog and UID-scoped redemption state.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
@@ -10,13 +9,8 @@ use serde_json::{json, Map, Value};
 use crate::events::{CoreEvent, EventBus};
 
 use super::account_state::{read_json, valid_account_key};
-use super::utils::{build_user_agent, get_app_data_dir, get_exe_directory, write_atomic};
+use super::utils::{get_app_data_dir, get_exe_directory, write_atomic};
 
-pub const REDEEM_CODES_API_URL: &str = "https://petiti-planet.holyfox.net/api/codes";
-const CACHE_TTL_SECS: i64 = 10 * 60;
-const HTTP_TIMEOUT_SECS: u64 = 8;
-const MAX_RESPONSE_BYTES: usize = 512 * 1024;
-const CACHE_SCHEMA_VERSION: u64 = 1;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RedeemCodeEntry {
@@ -235,109 +229,13 @@ fn read_builtin_catalog(exe_dir: &Path) -> CatalogSnapshot {
     }
 }
 
-fn save_catalog_cache(root: &Path, author: &str, codes: &[RedeemCodeEntry], fetched_at: &str) {
-    let payload = json!({
-        "schema_version": CACHE_SCHEMA_VERSION,
-        "source_url": REDEEM_CODES_API_URL,
-        "author": author,
-        "fetched_at": fetched_at,
-        "codes": codes,
-    });
-    if let Ok(bytes) = serde_json::to_vec_pretty(&payload) {
-        let _ = write_atomic(&cache_path(root), bytes);
-    }
-}
-
-fn is_cache_fresh(snapshot: &CatalogSnapshot, now_ts: i64) -> bool {
-    parse_rfc3339_ts(snapshot.fetched_at.as_deref())
-        .is_some_and(|fetched_ts| now_ts.saturating_sub(fetched_ts) < CACHE_TTL_SECS)
-}
-
-async fn fetch_remote_catalog() -> Result<(String, Vec<RedeemCodeEntry>), String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(HTTP_TIMEOUT_SECS))
-        .user_agent(build_user_agent())
-        .build()
-        .map_err(|e| format!("无法创建网络客户端：{e}"))?;
-
-    let resp = client
-        .get(REDEEM_CODES_API_URL)
-        .header(reqwest::header::ACCEPT, "application/json")
-        .send()
-        .await
-        .map_err(|e| format!("请求兑换码接口失败：{e}"))?;
-
-    if !resp.status().is_success() {
-        return Err(format!("兑换码接口返回异常状态：{}", resp.status()));
-    }
-
-    let bytes = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("读取兑换码响应失败：{e}"))?;
-    if bytes.len() > MAX_RESPONSE_BYTES {
-        return Err("兑换码接口响应超出大小限制。".to_string());
-    }
-
-    let text = String::from_utf8_lossy(&bytes);
-    let parsed: Value = serde_json::from_str(text.trim_start_matches('\u{feff}'))
-        .map_err(|_| "兑换码接口 JSON 格式无效。".to_string())?;
-    let (author, codes) = parse_catalog_value(&parsed);
-    if codes.is_empty() {
-        return Err("兑换码接口返回列表为空。".to_string());
-    }
-    Ok((author, codes))
-}
-
 async fn resolve_catalog(
     root: &Path,
     exe_dir: &Path,
-    force_refresh: bool,
-    allow_network: bool,
+    _force_refresh: bool,
+    _allow_network: bool,
 ) -> CatalogSnapshot {
-    let cached = read_cached_catalog(root);
-    let now_ts = Utc::now().timestamp();
-
-    if !allow_network {
-        if let Some(c) = cached {
-            return c;
-        }
-        return read_builtin_catalog(exe_dir);
-    }
-
-    if !force_refresh {
-        if let Some(ref c) = cached {
-            if is_cache_fresh(c, now_ts) {
-                return c.clone();
-            }
-        }
-    }
-
-    match fetch_remote_catalog().await {
-        Ok((author, codes)) => {
-            let fetched_at = now_server_rfc3339();
-            save_catalog_cache(root, &author, &codes, &fetched_at);
-            CatalogSnapshot {
-                author,
-                codes,
-                source: "remote".to_string(),
-                fetched_at: Some(fetched_at),
-                stale: false,
-                error: None,
-            }
-        }
-        Err(err) => {
-            if let Some(mut c) = cached {
-                c.stale = true;
-                c.error = Some(err);
-                return c;
-            }
-            let mut fallback = read_builtin_catalog(exe_dir);
-            fallback.stale = true;
-            fallback.error = Some(err);
-            fallback
-        }
-    }
+    read_cached_catalog(root).unwrap_or_else(|| read_builtin_catalog(exe_dir))
 }
 
 fn extract_bucket_records(bucket: &Value) -> BTreeMap<String, CodeRecord> {
@@ -801,7 +699,7 @@ pub async fn get_redeem_codes_state_impl(
 ) -> Result<Value, String> {
     let root = get_app_data_dir()?;
     let exe_dir = get_exe_directory()?;
-    let catalog = resolve_catalog(&root, &exe_dir, force_refresh.unwrap_or(false), true).await;
+    let catalog = resolve_catalog(&root, &exe_dir, force_refresh.unwrap_or(false), false).await;
     let now_utc = Utc::now();
     tokio::task::spawn_blocking(move || {
         build_state_response(&root, catalog, account_key, now_utc)

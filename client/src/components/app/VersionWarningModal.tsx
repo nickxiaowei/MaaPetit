@@ -1,6 +1,5 @@
 import { useTranslation } from 'react-i18next';
 
-const RELEASES_URL = 'https://github.com/architect9331/MaaPetit/releases';
 
 interface VersionWarningModalProps {
   current: string;
@@ -10,14 +9,6 @@ interface VersionWarningModalProps {
 
 export function VersionWarningModal({ current, minimum, onClose }: VersionWarningModalProps) {
   const { t } = useTranslation();
-
-  const handleOpenReleases = () => {
-    void import('@tauri-apps/plugin-opener')
-      .then(({ openUrl }) => openUrl(RELEASES_URL))
-      .catch(() => {
-        window.open(RELEASES_URL, '_blank', 'noopener,noreferrer');
-      });
-  };
 
   return (
     <div
@@ -40,14 +31,6 @@ export function VersionWarningModal({ current, minimum, onClose }: VersionWarnin
         </span>
       </div>
       <div className="flex items-center gap-4 shrink-0">
-        <button
-          type="button"
-          onClick={handleOpenReleases}
-          className="font-semibold hover:underline whitespace-nowrap"
-          style={{ color: 'var(--mp-warn-btn-text)' }}
-        >
-          {t('versionWarning.downloadFullPackage', '下载完整运行包')}
-        </button>
         <button
           type="button"
           onClick={onClose}

@@ -8,7 +8,6 @@ use maapetit_core::commands::{
     library_diagnostics::FailureNotice,
     system::{self as core_system, MouseHotkeyBinding},
     types::{MaaState, SystemInfo, WebView2DirInfo},
-    update as core_update,
 };
 use maapetit_core::events::EventBus;
 
@@ -32,12 +31,7 @@ pub fn cleanup_before_exit(app_handle: &tauri::AppHandle) {
 #[tauri::command]
 pub fn restart_app(
     app_handle: tauri::AppHandle,
-    state: State<'_, Arc<MaaState>>,
-    after_update: Option<bool>,
 ) -> Result<(), String> {
-    if after_update == Some(true) {
-        core_update::verify_update_restart(&state)?;
-    }
     info!("restart_app: shutting down services before relaunch");
     cleanup_before_exit(&app_handle);
     app_handle.restart();

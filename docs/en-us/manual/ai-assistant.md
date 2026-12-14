@@ -35,10 +35,10 @@ Remove `"--allow-write"` from `args` if you want read-only access.
 
 ### Optional Setup Skill
 
-If your extracted package includes `ai\skills\maapetit-setup`, copy that folder into `~/.claude/skills` or `~/.codex/skills` to give your agent a step-by-step first-time setup checklist, then prompt:
+If your extracted package includes `ai\skills\maapetit-setup`, copy that folder into `~/.claude/skills` or `~/.agents/skills` and verify that your agent discovers it in a new session, then prompt:
 
 ```text
-Use maapetit to help me set up MaaPetit for Petit Planet dailies and enable Resident Auto-Dialogue.
+Use MaaPetit MCP to review my dailies and Resident Auto-Dialogue. Keep other settings intact. Propose changes, wait for my consent, then save and verify them. In read-only mode, give me the steps.
 ```
 
 ## Permission Modes & Safety Guards
@@ -62,7 +62,7 @@ When `--allow-write` is enabled, three local safeguards protect `config/mxu-MaaP
 
 | Tool | Mode | Purpose |
 | --- | --- | --- |
-| `get_setup_status` | Read-only | Call first; returns app version, whether `MaaPetit.exe` is running, write availability, existing tabs/tasks, and pre-flight user checks |
+| `get_setup_status` | Read-only | For existing settings, call first. Returns app version, whether `MaaPetit.exe` is running, write availability, existing tabs/tasks, and pre-flight user checks |
 | `list_tasks` | Read-only | Lists all user-facing tasks (excluding hidden developer tasks) with descriptions, groups, default states, and option keys |
 | `get_task_options` | Read-only | Returns option types, allowed cases, and defaults for a task, plus current saved values when `page` is supplied |
 | `read_manual` | Read-only | Lists manual pages and headings when called without `section`, or returns a specific manual page or H2 section by slug or heading prefix |

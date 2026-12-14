@@ -828,7 +828,7 @@ def _parse_redeem_codes(raw: str) -> list[str]:
 
 
 def _load_builtin_redeem_codes() -> list[str]:
-    codes, _catalog, _expired = load_active_redeem_codes(allow_remote=True)
+    codes, _catalog, _expired = load_active_redeem_codes(allow_remote=False)
     return codes
 
 
@@ -884,7 +884,7 @@ def _wait_redeem_submit_ready(runtime: Runtime, timeout: float = 7.5) -> bool:
 
 @agent_action("maapetit.redeem_codes")
 class RedeemCodesAction(CustomAction):
-    """Redeem online/fallback and custom gift codes via 手机 -> 设置 -> 账号 -> 前往兑换."""
+    """Redeem local and custom gift codes via 手机 -> 设置 -> 账号 -> 前往兑换."""
 
     def run(self, context, argv):
         runtime = Runtime(context, allow_background=True)
@@ -928,7 +928,7 @@ class RedeemCodesAction(CustomAction):
             if skipped_total > 0:
                 runtime.log(f"【兑换码兑换】共 {skipped_total} 个兑换码均已记录兑换过，无需重复兑换。")
             else:
-                runtime.log("未填写兑换码且未启用在线兑换码，已跳过。")
+                runtime.log("未填写兑换码且未启用本地兑换码，已跳过。")
             return True
 
         gear_tpl = load_resource_bgr("ui/phone_settings.png")

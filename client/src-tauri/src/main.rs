@@ -42,7 +42,7 @@ fn main() {
             }
         }
 
-        // 已有本地运行时时跳过检测，否则检测系统安装或自动下载
+        // 已有本地运行时时跳过检测，否则仅检测系统安装
         if std::env::var_os("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER").is_none()
             && !webview2::ensure_webview2()
         {

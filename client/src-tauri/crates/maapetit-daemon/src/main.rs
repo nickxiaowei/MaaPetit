@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use clap::{Parser, ValueEnum};
 use maapetit_core::commands::{
-    self as core_commands, aggregator::AggregatorState, AppConfigState, MaaState,
+    self as core_commands, AppConfigState, MaaState,
 };
 use maapetit_core::events::EventBus;
 use maapetit_core::web_server;
@@ -215,7 +215,6 @@ async fn serve_until_shutdown(
     app_config: Arc<AppConfigState>,
     maa_state: Arc<MaaState>,
     events: Arc<EventBus>,
-    aggregator: Arc<AggregatorState>,
     web_settings: WebServerSettings,
 ) {
     let web_handle = if web_settings.enabled {
@@ -223,13 +222,11 @@ async fn serve_until_shutdown(
         let cfg = Arc::clone(&app_config);
         let maa = Arc::clone(&maa_state);
         let bus = Arc::clone(&events);
-        let agg = Arc::clone(&aggregator);
         Some(tokio::spawn(async move {
             web_server::start_web_server(
                 cfg,
                 maa,
                 bus,
-                agg,
                 web_settings.port,
                 web_settings.allow_lan,
                 None,
@@ -296,7 +293,6 @@ fn run(cli: &Cli, dirs: &RuntimeDirs) -> Result<(), String> {
         }
     }
 
-    core_commands::telemetry::init_at_startup(&app_config);
 
     let web_settings = {
         let config = app_config.config_snapshot()?;
@@ -305,11 +301,6 @@ fn run(cli: &Cli, dirs: &RuntimeDirs) -> Result<(), String> {
 
     let maa_state = Arc::new(MaaState::default());
     let events = Arc::new(EventBus::new(EVENT_BUS_CAPACITY));
-    let aggregator = Arc::new(
-        AggregatorState::new(Some(dirs.data_dir.join("cache").join("aggregator")))
-            .map_err(|err| format!("Failed to initialize aggregator state: {err}"))?,
-    );
-
     match core_commands::maa_library::load(&maa_state, None) {
         Ok(version) => log::info!("MaaFramework loaded, version: {version}"),
         Err(err) => {
@@ -328,7 +319,6 @@ fn run(cli: &Cli, dirs: &RuntimeDirs) -> Result<(), String> {
         app_config,
         maa_state,
         events,
-        aggregator,
         web_settings,
     ));
 

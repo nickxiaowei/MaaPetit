@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isTauri } from '@/utils/paths';
 
-const ISSUE_URL = 'https://github.com/MistEO/MXU/issues';
 
 export function WebUIBetaBanner() {
   const { t } = useTranslation();
@@ -21,15 +20,6 @@ export function WebUIBetaBanner() {
       </svg>
       <span className="flex-1 min-w-0">
         {t('webuiBeta.message')}{' '}
-        <a
-          href={ISSUE_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline underline-offset-2 hover:text-amber-900 dark:hover:text-amber-100 font-medium"
-        >
-          {t('webuiBeta.reportIssue')}
-        </a>
-        {' · '}
         {t('webuiBeta.desktopHint')}
       </span>
       <button

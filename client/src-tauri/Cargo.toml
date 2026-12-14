@@ -31,15 +31,6 @@ tauri = { version = "2", features = ["image-png", "image-ico", "tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-dialog = "2"
-# 禁用默认的 cookies 特性，避免插件初始化时在 %LOCALAPPDATA%\org.maapetit.desktop\.cookies
-# 执行磁盘读写而在受限环境（如 Win11 26H2 管理员保护/目录权限异常）下触发 os error 5 启动崩溃；
-# 客户端前端仅用该插件请求无状态的更新与远端资源接口，不依赖持久化 Cookie。
-tauri-plugin-http = { version = "2", default-features = false, features = [
-    "rustls-tls",
-    "http2",
-    "charset",
-    "macos-system-configuration",
-] }
 tauri-plugin-log = "2"
 tauri-plugin-process = "2"
 tauri-plugin-global-shortcut = "2"
@@ -53,7 +44,6 @@ serde_json = "1"
 debug = "line-tables-only"
 
 [target.'cfg(windows)'.dependencies]
-reqwest = { version = "0.12", features = ["blocking"] }
 winsafe = { version = "0.0.28", features = [
     "advapi",
     "kernel",

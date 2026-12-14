@@ -12,7 +12,6 @@ import { loggers } from '@/utils/logger';
 import { marked, Marked, type RendererObject } from 'marked';
 import DOMPurify from 'dompurify';
 import { PURIFY_CONFIG } from '@/utils/htmlPurify';
-import { cachedFetch } from './cacheService';
 import { isTauri, joinPath } from '@/utils/paths';
 import { getApiBase } from '@/utils/backendApi';
 import { hasInlineRichText } from '@/utils/richText';
@@ -114,12 +113,8 @@ async function loadFromFile(filePath: string, _basePath: string): Promise<string
  * 从 URL 加载内容（带 ETag 缓存）
  * @param url 请求的 URL
  */
-async function loadFromUrl(url: string): Promise<string> {
-  const result = await cachedFetch(url);
-  if (result.fromCache) {
-    log.debug(`URL 内容来自缓存: ${url}`);
-  }
-  return result.data;
+async function loadFromUrl(_url: string): Promise<string> {
+  return '';
 }
 
 /**
@@ -332,8 +327,7 @@ export async function loadIconAsDataUrl(
 
   if (!resolved) return undefined;
 
-  // 如果是 URL 直接返回
-  if (isUrl(resolved)) return resolved;
+  if (isUrl(resolved)) return undefined;
 
   // 规范化路径并拼接 basePath
   resolved = normalizeFilePath(resolved);

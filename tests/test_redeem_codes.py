@@ -61,7 +61,7 @@ class TestRedeemCatalogAndExpiry(unittest.TestCase):
         permanent = redeem_codes.RedeemCodeEntry(code="XBGD666", expires_at="")
         self.assertFalse(redeem_codes.is_code_expired(permanent, now=after))
 
-    def test_load_active_redeem_codes_prefers_remote_and_falls_back_to_cache_and_builtin(self) -> None:
+    def test_legacy_remote_request_only_reads_cache_and_builtin(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             builtin_path = root / "resource" / "data" / "redeem_codes.json"
@@ -81,8 +81,7 @@ class TestRedeemCatalogAndExpiry(unittest.TestCase):
             )
 
             now = datetime(2026, 12, 11, 22, 0, 0, tzinfo=SERVER_TIMEZONE)
-            # 1. Remote unavailable, no cache -> falls back to bundled JSON & filters expired codes.
-            with patch.object(redeem_codes, "fetch_remote_redeem_catalog", return_value=None):
+            with patch("urllib.request.urlopen", side_effect=AssertionError("network access")):
                 codes, catalog, expired_count = redeem_codes.load_active_redeem_codes(
                     allow_remote=True,
                     now=now,
@@ -92,7 +91,7 @@ class TestRedeemCatalogAndExpiry(unittest.TestCase):
             self.assertEqual(codes, ["BUILTIN1"])
             self.assertEqual(expired_count, 1)
 
-            # 2. Cached catalog takes precedence over builtin when remote fails.
+            # A local cache takes precedence over the bundled list.
             cache_path = redeem_codes.redeem_cache_path(root)
             cache_path.parent.mkdir(parents=True, exist_ok=True)
             cache_path.write_text(
@@ -110,7 +109,7 @@ class TestRedeemCatalogAndExpiry(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            with patch.object(redeem_codes, "fetch_remote_redeem_catalog", return_value=None):
+            with patch("urllib.request.urlopen", side_effect=AssertionError("network access")):
                 codes, catalog, expired_count = redeem_codes.load_active_redeem_codes(
                     allow_remote=True,
                     now=now,

@@ -1,5 +1,14 @@
 # 测试、CI 与发布
 
+> dev_offline 仅在本地开发，验证以仓库根目录 AGENTS.md 为准。下文的 PR、CI 和发布流程仅供上游参考。
+
+本地测试入口 (Windows)
+
+    .venv/Scripts/python.exe -B scripts/test_local.py
+
+通用 Python 测试与全部前端单测并行运行。用时达到 20 秒时返回非零状态。Python 范围见脚本的 MODULES 列表。修改相关模块时另跑对应测试文件。
+
+
 本文汇总本地静态校验、单元测试、前后端编译检查命令，以及 GitHub Actions 持续集成、自动化发版、增量更新补丁与备用镜像同步机制。
 
 ## 本地测试与校验命令

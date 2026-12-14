@@ -1155,9 +1155,8 @@ pub async fn start_tasks_impl(
         tcp_compat_mode,
         pi_envs,
         reset_state,
-        controller_info,
+        controller_info: _,
     } = start;
-    let _task_start = super::update::reserve_task_start(maa_state)?;
     info!("start_tasks_impl called");
 
     info!("instance_id: {}", instance_id);
@@ -1241,10 +1240,7 @@ pub async fn start_tasks_impl(
             // 添加 Context Sink，用于接收 Node 级别的通知（包含 focus 消息）
             debug!("[start_tasks] Adding tasker context sink...");
             let events_for_ctx_sink = Arc::clone(&events);
-            let inst_id_for_ctx_sink = instance_id.clone();
             t.add_context_sink(move |msg, detail| {
-                // 遥测：把失败节点挂到任务 Span 下，形成失败链路
-                super::telemetry::on_node_event(&inst_id_for_ctx_sink, msg, detail);
                 emit_callback_event(&events_for_ctx_sink, msg, detail);
             })
             .map_err(|e| e.to_string())?;
@@ -1426,16 +1422,6 @@ pub async fn start_tasks_impl(
         }
     }
 
-    // 遥测：整批运行开始（仅首批；追加批次沿用已有 Transaction）
-    // 必须在 post_task 之前，否则首个任务的开始回调会早于 Transaction 创建、丢掉它的 Span
-    if reset_state {
-        let task_names: Vec<String> = tasks
-            .iter()
-            .map(|task| task.task_name.clone().unwrap_or_else(|| task.entry.clone()))
-            .collect();
-        super::telemetry::on_run_start(&instance_id, &task_names, controller_info.as_ref());
-    }
-
     debug!("[start_tasks] Submitting {} tasks...", tasks.len());
     // (maa_task_id, selected_task_id) 配对列表，用于后续初始化 TaskRunState
     let mut task_id_pairs: Vec<(i64, Option<String>)> = Vec::new();
@@ -1450,8 +1436,6 @@ pub async fn start_tasks_impl(
         let instance = instances
             .get_mut(&instance_id)
             .ok_or("Instance not found")?;
-        // 持锁提交，确保任务开始回调不会早于遥测元数据登记，且遵循 instances -> RUNS 锁顺序
-        let mut telemetry_posting = super::telemetry::begin_posting(&instance_id);
         if reset_state {
             // 首批：重置任务运行状态
             instance.task_ids.clear();
@@ -1480,16 +1464,6 @@ pub async fn start_tasks_impl(
                         state.mappings.insert(job.id, sel_id.clone());
                         state.statuses.insert(sel_id.clone(), "pending".to_string());
                     }
-                    if let Some(posting) = telemetry_posting.as_mut() {
-                        posting.register(
-                            job.id,
-                            super::telemetry::TaskMeta {
-                                // 缺少 interface 任务名时退回 entry，保证 Span 有可读的名字
-                                name: task.task_name.clone().unwrap_or_else(|| task.entry.clone()),
-                                options: task.options.clone().unwrap_or_default(),
-                            },
-                        );
-                    }
                     debug!(
                         "[start_tasks] Task {} submitted successfully, task_id: {}",
                         idx, job.id
@@ -1514,7 +1488,6 @@ pub async fn start_tasks_impl(
             instance.task_ids.extend(task_ids);
         }
         debug!("[start_tasks] TaskRunState updated");
-        drop(telemetry_posting);
     }
 
     // 通知所有客户端：任务已启动，需刷新运行时状态
