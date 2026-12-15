@@ -68,7 +68,7 @@ struct Cli {
     #[arg(long, value_name = "U16", value_parser = clap::value_parser!(u16).range(1..))]
     port: Option<u16>,
 
-    /// Allow binding `0.0.0.0` (defaults to config `settings.allowLanAccess` > false)
+    /// Legacy flag accepted for compatibility. Offline builds only listen on loopback.
     #[arg(long)]
     allow_lan: bool,
 
@@ -97,7 +97,7 @@ struct WebServerSettings {
     enabled: bool,
     /// 目标监听端口（端口冲突时由 `web_server::start_web_server` 自动顺延探测）。
     port: u16,
-    /// 为 `true` 时绑定 `0.0.0.0`，否则仅绑定 `127.0.0.1`。
+    /// 离线版始终仅绑定 `127.0.0.1`。
     allow_lan: bool,
 }
 
@@ -150,17 +150,10 @@ fn resolve_web_settings(cli: &Cli, config: &serde_json::Value) -> WebServerSetti
         .or(config_port)
         .unwrap_or(web_server::DEFAULT_PORT);
 
-    let config_allow_lan = settings
-        .and_then(|s| s.get("allowLanAccess"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(false);
-
-    let allow_lan = cli.allow_lan || config_allow_lan;
-
     WebServerSettings {
         enabled: !cli.no_web,
         port,
-        allow_lan,
+        allow_lan: false,
     }
 }
 
@@ -401,7 +394,7 @@ mod tests {
             WebServerSettings {
                 enabled: true,
                 port: 18080,
-                allow_lan: true,
+                allow_lan: false,
             }
         );
     }
@@ -422,7 +415,7 @@ mod tests {
             WebServerSettings {
                 enabled: false,
                 port: 19876,
-                allow_lan: true,
+                allow_lan: false,
             }
         );
     }

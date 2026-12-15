@@ -11,7 +11,7 @@ use tauri::{Manager, State};
 use maapetit_core::commands::{
     account_state,
     app_config::{self, AppConfigState, ConfigRecoveryNotice},
-    config_secrets,
+    config_secrets::{OpenConfigResponse, SecretLockStatus},
     credential::{self, CredentialStatus},
     file_ops::{self, ExportClientContext},
     fishing_stats, harvest_stats, maa_agent, maa_core,
@@ -340,6 +340,7 @@ pub fn maa_run_task(
     selected_task_id: Option<String>,
 ) -> Result<i64, String> {
     info!("maa_run_task called, entry: {}", entry);
+    maapetit_core::commands::config_secrets::reject_sealed_payload(&pipeline_override)?;
     let result = maa_core::run_task_impl(
         events.inner(),
         state.inner(),
@@ -373,9 +374,10 @@ pub fn maa_stop_task(
     events: State<'_, Arc<EventBus>>,
     state: State<'_, Arc<MaaState>>,
     instance_id: String,
-) -> Result<(), String> {
-    let result = maa_core::stop_task_impl(&state, &instance_id);
-    if result.is_ok() {
+    stop_token: Option<String>,
+) -> Result<Option<String>, String> {
+    let result = maa_core::stop_task_impl(&state, &instance_id, stop_token.as_deref());
+    if matches!(&result, Ok(Some(_))) {
         emit_state_changed(&events, &instance_id, "task-stopped");
     }
     result
@@ -388,6 +390,7 @@ pub fn maa_override_pipeline(
     task_id: i64,
     pipeline_override: String,
 ) -> Result<bool, String> {
+    maapetit_core::commands::config_secrets::reject_sealed_payload(&pipeline_override)?;
     maa_core::override_pipeline_impl(&state, &instance_id, task_id, &pipeline_override)
 }
 
@@ -477,8 +480,12 @@ pub async fn maa_start_tasks(
     tcp_compat_mode: bool,
     pi_envs: Option<HashMap<String, String>>,
     reset_state: Option<bool>,
+    keep_awake: Option<String>,
     controller_info: Option<ControllerInfo>,
 ) -> Result<Vec<i64>, String> {
+    for task in &tasks {
+        maapetit_core::commands::config_secrets::reject_sealed_payload(&task.pipeline_override)?;
+    }
     maa_agent::start_tasks_impl(
         events.inner().clone(),
         &state,
@@ -490,6 +497,7 @@ pub async fn maa_start_tasks(
             tcp_compat_mode,
             pi_envs,
             reset_state: reset_state.unwrap_or(true),
+            keep_awake,
             controller_info,
         },
     )
@@ -500,8 +508,9 @@ pub async fn maa_start_tasks(
 pub fn maa_stop_agent(
     state: State<'_, Arc<MaaState>>,
     instance_id: String,
-) -> Result<(), String> {
-    maa_agent::stop_agent_impl(&state, &instance_id)
+    stop_token: Option<String>,
+) -> Result<bool, String> {
+    maa_agent::stop_agent_if_current(&state, &instance_id, stop_token.as_deref())
 }
 
 // ============================================================================
@@ -670,8 +679,15 @@ pub fn clear_instance_logs(
 pub fn open_config_secrets(
     state: State<'_, Arc<AppConfigState>>,
     config: Value,
-) -> Result<Value, String> {
-    state.transform_config(config, config_secrets::Operation::Open)
+) -> Result<OpenConfigResponse, String> {
+    Ok(state.open_config_lenient(config))
+}
+
+#[tauri::command]
+pub fn load_desktop_config(
+    state: State<'_, Arc<AppConfigState>>,
+) -> Result<OpenConfigResponse, String> {
+    state.load_desktop_config()
 }
 
 #[tauri::command]
@@ -710,8 +726,16 @@ pub fn save_desktop_config(
     events: State<'_, Arc<EventBus>>,
     state: State<'_, Arc<AppConfigState>>,
     config: serde_json::Value,
-) -> Result<(), String> {
+) -> Result<SecretLockStatus, String> {
     app_config::save_desktop_config_impl(&events, &state, config)
+}
+
+#[tauri::command]
+pub fn reset_locked_config_secrets(
+    events: State<'_, Arc<EventBus>>,
+    state: State<'_, Arc<AppConfigState>>,
+) -> Result<OpenConfigResponse, String> {
+    app_config::reset_locked_config_secrets_impl(&events, &state)
 }
 
 #[tauri::command]

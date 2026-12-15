@@ -16,6 +16,8 @@ pub mod library_diagnostics;
 pub mod maa_agent;
 pub mod maa_core;
 pub mod maa_library;
+#[cfg(windows)]
+mod task_power;
 pub mod redeem_codes;
 pub mod shop_ocr;
 pub mod state;

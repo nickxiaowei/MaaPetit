@@ -7,6 +7,7 @@ import {
   setExplorationEnabled,
   useExplorationStore,
 } from '@/services/explorationService';
+import { refreshBackendStates } from '@/services/taskRuntimeSync';
 import { monitorIdleRelease } from '@/services/idleReleaseService';
 import { explorationFeatures } from '@/types/exploration';
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from 'react';
@@ -38,7 +39,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { bindGlobalHotkeys, isGlobalHotkeyActive } from '@/services/globalHotkeys';
 import { flushFileLogs, logClientDiagnosticContext, loggers } from '@/utils/logger';
 import { collectRuntimeDiagnosticContext } from '@/utils/diagnosticContext';
-import { setBackendPort, getApiBase, apiGet } from '@/utils/backendApi';
+import { setBackendPort, getApiBase } from '@/utils/backendApi';
 import { getAllLogsFromBackend, type LogEntryDto } from '@/utils/logStdout';
 import { cleanupExpiredLogs, trimLogBudgets } from '@/utils/logRetention';
 import { useMaaCallbackLogger, useMaaAgentLogger } from '@/utils/useMaaCallbackLogger';
@@ -48,6 +49,7 @@ import { applyTheme, resolveThemeMode, registerCustomAccent, clearCustomAccents 
 import { Toaster, toast } from 'sonner';
 import { loadWebUIAppearance, loadWebUILayout } from '@/services/appearanceStorage';
 import {
+  STARTUP_FREE_NOTICE_LOG_ID,
   clearPersistedRuntimeLogs,
   flushPersistedRuntimeLogs,
   loadPersistedRuntimeLogs,
@@ -65,6 +67,7 @@ import {
   focusWindow,
   showWindow,
 } from '@/utils/windowUtils';
+import { resolveRestoredWindowBounds } from '@/utils/windowBounds';
 import { LoadingScreen } from './components/app';
 import { useRunResultNotifier } from '@/utils/useRunResultNotifier';
 import { useRadiantCatchNotifier } from '@/utils/useRadiantCatchNotifier';
@@ -73,7 +76,6 @@ import { RadiantCatchAurora } from '@/components/RadiantCatchAurora';
 
 /** Keep in step with SETUP_VERSION in FirstRunSetup, which stays lazily loaded. */
 const SETUP_VERSION = 1;
-const STARTUP_FREE_NOTICE_LOG_ID = 'maapetit-startup-free-notice';
 import { startGlobalCallbackListener } from './components/connection/callbackCache';
 import { defaultConfig, defaultWindowSize, isValidMxuConfig } from '@/types/config';
 
@@ -195,6 +197,7 @@ function App() {
     setConfigPersistenceReady,
     basePath,
     importConfig,
+    setLockedSecretStatus,
     createInstance,
     theme,
     currentPage,
@@ -226,6 +229,7 @@ function App() {
       setConfigPersistenceReady: state.setConfigPersistenceReady,
       basePath: state.basePath,
       importConfig: state.importConfig,
+      setLockedSecretStatus: state.setLockedSecretStatus,
       createInstance: state.createInstance,
       theme: state.theme,
       currentPage: state.currentPage,
@@ -335,6 +339,33 @@ function App() {
   }, [setCurrentPage]);
 
   const initialized = useRef(false);
+  // 启动阶段（LoadingScreen）与主界面是两棵不同的树，Toaster 会随切换重挂；
+  // 加载期间弹出的 toast 会随之丢失，因此先记录，等主界面挂载后再提示。
+  const pendingLockedBannerRef = useRef(0);
+  const pendingRecoveryRef = useRef<ConfigRecoveryNotice | null>(null);
+
+  useEffect(() => {
+    if (loadingState !== 'success') return;
+    const lockedCount = pendingLockedBannerRef.current;
+    if (lockedCount > 0) {
+      pendingLockedBannerRef.current = 0;
+      toast.warning(
+        i18n.t('config.lockedSecretsBanner', { count: lockedCount }),
+        { duration: 10000 },
+      );
+    }
+    const recovery = pendingRecoveryRef.current;
+    if (recovery) {
+      pendingRecoveryRef.current = null;
+      if (recovery.kind === 'restored') {
+        toast.warning(
+          i18n.t('config.recoveredFromBackup', { time: recovery.backupTime ?? '' }),
+        );
+      } else {
+        toast.error(i18n.t('config.recoveryFailed'));
+      }
+    }
+  }, [loadingState]);
   // 设置窗口标题（根据 ProjectInterface V2 协议）
   useEffect(() => {
     if (!projectInterface) return;
@@ -448,13 +479,19 @@ function App() {
 
       // 加载用户配置（mxu-{项目名}.json）- 从数据目录加载
       const projectName = result.interface.name;
-      let config = await loadConfig(result.dataPath, projectName);
+      const loaded = await loadConfig(result.dataPath, projectName);
+      let config = loaded.config;
 
       // loadConfig 已保证返回结构有效，这里再兜一层，避免任何路径把非法值传到下游
       if (!isValidMxuConfig(config)) {
         log.error('配置结构异常，回退到默认配置');
         config = defaultConfig;
       }
+
+      setLockedSecretStatus({
+        lockedSecrets: loaded.lockedSecrets,
+        storeError: loaded.storeError,
+      });
 
       let recovery: ConfigRecoveryNotice | null = null;
       if (isTauri()) {
@@ -466,57 +503,94 @@ function App() {
           log.debug('获取后端配置自愈通知失败:', err);
         }
       }
-      if (recovery?.kind === 'restored') {
-        toast.warning(t('config.recoveredFromBackup', { time: recovery.backupTime ?? '' }));
-      } else if (recovery?.kind === 'reset') {
-        toast.error(t('config.recoveryFailed'));
+      if (recovery) {
+        pendingRecoveryRef.current = recovery;
       }
 
-      // 应用配置
-      const migratedFlows = config.instances.length || config.recentlyClosed?.length
-        ? importConfig(config)
-        : [];
+      pendingLockedBannerRef.current = loaded.lockedSecrets.length;
 
-      // 应用保存的窗口大小和位置
-      if (config.settings.windowSize) {
-        const { width, height } = config.settings.windowSize;
-        if (isValidWindowSize(width, height)) {
-          await setWindowSize(width, height);
-        } else {
-          log.warn('保存的窗口大小无效，已回退默认值:', { width, height });
-          setWindowSizeStore(defaultWindowSize);
-          await setWindowSize(defaultWindowSize.width, defaultWindowSize.height);
-        }
-      }
-      if (config.settings.windowPosition && isTauri()) {
-        const { x, y } = config.settings.windowPosition;
-        // 先检查位置是否在可见显示器范围内
+      // 应用配置（含空实例但存在锁定项/外部通知/全局选项的场景）
+      const shouldImport =
+        config.instances.length > 0 ||
+        (config.recentlyClosed?.length ?? 0) > 0 ||
+        loaded.lockedSecrets.length > 0 ||
+        (config.settings.externalNotification?.configs?.length ?? 0) > 0 ||
+        Object.keys(config.globalOptionValues ?? {}).length > 0;
+      const migratedFlows = shouldImport ? importConfig(config) : [];
+
+      // 应用保存的窗口大小和位置（按目标显示器 workArea 钳制尺寸与坐标，避免越界或被任务栏遮挡）
+      if (isTauri()) {
         try {
-          const { getCurrentWindow, availableMonitors } = await import('@tauri-apps/api/window');
-          const monitors = await availableMonitors();
-          // monitor.position/size 与保存的坐标均为物理像素，直接比较
-          // 允许窗口左上角稍微超出屏幕边缘（标题栏仍可见）
-          const isOnScreen = monitors.some((m) => {
-            const mx = m.position.x;
-            const my = m.position.y;
-            const mw = m.size.width;
-            const mh = m.size.height;
-            return x >= mx - 100 && x < mx + mw && y >= my - 50 && y < my + mh;
+          const { getCurrentWindow, availableMonitors, primaryMonitor } = await import(
+            '@tauri-apps/api/window'
+          );
+          const currentWindow = getCurrentWindow();
+          const [monitors, primary, frameInset] = await Promise.all([
+            availableMonitors(),
+            primaryMonitor().catch(() => null),
+            Promise.all([currentWindow.outerSize(), currentWindow.innerSize()])
+              .then(([outer, inner]) => ({
+                width: Math.max(0, outer.width - inner.width),
+                height: Math.max(0, outer.height - inner.height),
+              }))
+              .catch(() => ({ width: 0, height: 0 })),
+          ]);
+          const bounds = resolveRestoredWindowBounds({
+            savedSize: config.settings.windowSize,
+            savedPosition: config.settings.windowPosition,
+            defaultSize: defaultWindowSize,
+            monitors,
+            primaryMonitor: primary,
+            frameInset,
           });
-          if (isOnScreen) {
-            await setWindowPosition(x, y);
+
+          if (
+            config.settings.windowSize &&
+            !isValidWindowSize(config.settings.windowSize.width, config.settings.windowSize.height)
+          ) {
+            log.warn('保存的窗口大小无效，已回退默认值:', config.settings.windowSize);
+          }
+
+          await setWindowSize(bounds.size.width, bounds.size.height, { allowBelowMin: true });
+          if (bounds.sizeAdjusted) {
+            setWindowSizeStore(bounds.size);
+          }
+
+          if (bounds.position) {
+            await setWindowPosition(bounds.position.x, bounds.position.y);
+            if (bounds.centered) {
+              setWindowPositionStore(undefined);
+            } else if (bounds.positionAdjusted) {
+              setWindowPositionStore(bounds.position);
+            }
           } else {
             await getCurrentWindow().center();
             setWindowPositionStore(undefined);
           }
         } catch (err) {
-          log.warn('检查窗口位置失败，居中显示:', err);
+          log.warn('恢复窗口大小或位置失败，回退默认尺寸并居中显示:', err);
+          const fallbackSize =
+            config.settings.windowSize &&
+            isValidWindowSize(config.settings.windowSize.width, config.settings.windowSize.height)
+              ? config.settings.windowSize
+              : defaultWindowSize;
+          if (fallbackSize === defaultWindowSize && config.settings.windowSize) {
+            setWindowSizeStore(defaultWindowSize);
+          }
+          await setWindowSize(fallbackSize.width, fallbackSize.height);
           try {
             const { getCurrentWindow } = await import('@tauri-apps/api/window');
             await getCurrentWindow().center();
+            setWindowPositionStore(undefined);
           } catch {
             // 浏览器环境忽略
           }
+        }
+      } else if (config.settings.windowSize) {
+        const { width, height } = config.settings.windowSize;
+        if (!isValidWindowSize(width, height)) {
+          log.warn('保存的窗口大小无效，已回退默认值:', { width, height });
+          setWindowSizeStore(defaultWindowSize);
         }
       }
 
@@ -945,24 +1019,6 @@ function App() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
-  // 从后端拉取运行时状态快照并恢复到 store。
-  // 多个刷新请求可能重叠（state-changed 防抖、config-changed），用递增序号丢弃
-  // 先发后至的旧快照，避免旧响应覆盖新状态；被丢弃的请求若需要同步 isRunning，
-  // 该需求会保留并由最新一次应用的快照一并同步。
-  const backendStatesSeqRef = useRef(0);
-  const pendingRunningSyncRef = useRef(false);
-  const refreshBackendStates = useCallback(async (syncRunning: boolean): Promise<boolean> => {
-    if (syncRunning) pendingRunningSyncRef.current = true;
-    const seq = ++backendStatesSeqRef.current;
-    const backendStates = await maaService.getAllStates();
-    if (seq !== backendStatesSeqRef.current || !backendStates) return false;
-    useAppStore.getState().restoreBackendStates(backendStates, {
-      skipRunningState: !pendingRunningSyncRef.current,
-    });
-    pendingRunningSyncRef.current = false;
-    return true;
-  }, []);
-
   // 监听 config-changed 事件（其他客户端修改配置后重新拉取）
   // Tauri 桌面端通过 Tauri 事件接收，浏览器 WebUI 通过 WebSocket 接收
   useEffect(() => {
@@ -977,18 +1033,31 @@ function App() {
       }
       log.info('收到 config-changed（来自其他客户端），重新拉取配置...');
       try {
-        const config = isTauri()
-          ? await loadConfig(
-              useAppStore.getState().dataPath,
-              useAppStore.getState().projectInterface?.name,
-            )
-          : await apiGet<import('@/types/config').MxuConfig>('/config');
+        // 外部变更重新同步时必须走后端权威快照：禁止回退到静态文件或默认配置，
+        // 否则后端短暂不可用会用空实例列表覆盖当前界面。
+        const loaded = await loadConfig(
+          useAppStore.getState().dataPath,
+          useAppStore.getState().projectInterface?.name,
+          { allowFallback: false },
+        );
         if (hasPendingConfigSave()) {
           log.debug('拉取配置期间本端产生新的未落盘修改，跳过旧快照导入');
           return;
         }
-        if (config) {
-          useAppStore.getState().importConfig(config, { preserveLocalState: true });
+        if (loaded?.config) {
+          const storeState = useAppStore.getState();
+          const hadLocked = storeState.lockedSecrets.length > 0;
+          storeState.setLockedSecretStatus({
+            lockedSecrets: loaded.lockedSecrets,
+            storeError: loaded.storeError,
+          });
+          if (!hadLocked && loaded.lockedSecrets.length > 0) {
+            toast.warning(
+              i18n.t('config.lockedSecretsBanner', { count: loaded.lockedSecrets.length }),
+              { duration: 10000 },
+            );
+          }
+          storeState.importConfig(loaded.config, { preserveLocalState: true });
           log.info(isTauri() ? '配置已从磁盘重新同步' : '配置已从后端重新同步');
         }
         // importConfig 后立即从后端刷新真实运行时状态
@@ -1004,7 +1073,7 @@ function App() {
       () => wsService.onConfigChanged(handleConfigChanged),
       (err) => log.warn('注册 config-changed 监听失败:', err),
     );
-  }, [refreshBackendStates]);
+  }, []);
 
   // 监听 state-changed 事件（后端状态变更后通知刷新，包含任务进度更新）
   // Tauri 桌面端通过 Tauri 事件接收，浏览器 WebUI 通过 WebSocket 接收
@@ -1057,7 +1126,7 @@ function App() {
       if (debounceTimer) clearTimeout(debounceTimer);
       unsubscribe();
     };
-  }, [refreshBackendStates]);
+  }, []);
 
   // 检查 VC++ 运行库缺失（在加载完成后检查）
   const checkVCRedistMissing = useCallback(async () => {
@@ -1337,14 +1406,17 @@ function App() {
 
   // 全局快捷键（窗口失焦时也生效；支持键盘及鼠标中键/侧键）
   const hotkeys = useAppStore((state) => state.hotkeys);
+  const minimapEditHotkey = useAppStore((state) => state.minimapSettings.editHotkey);
   useEffect(() => {
     const { setGlobalHotkeyError } = useAppStore.getState();
     setGlobalHotkeyError(null);
-    if (!hotkeys?.globalEnabled || !isTauri()) return;
+    if (!isTauri()) return;
+    const minimapKey = minimapEditHotkey?.trim();
+    if (!hotkeys?.globalEnabled && !minimapKey) return;
 
-    const startKey = hotkeys.startTasks || 'F10';
-    const stopKey = hotkeys.stopTasks || 'F11';
-    const toggleDialogueKey = hotkeys.toggleDialogue || 'F9';
+    const startKey = hotkeys?.startTasks || 'F10';
+    const stopKey = hotkeys?.stopTasks || 'F11';
+    const toggleDialogueKey = hotkeys?.toggleDialogue || 'F9';
 
     const formatHotkeyLabel = (k: string) =>
       k === 'MouseX1'
@@ -1360,11 +1432,15 @@ function App() {
     let lastStartTime = 0;
     let lastDialogueToggleTime = 0;
 
-    const triggerAction = (action: 'start' | 'stop' | 'toggleDialogue') => {
+    const triggerAction = (action: 'start' | 'stop' | 'toggleDialogue' | 'minimapEdit') => {
       const capture = document.documentElement.dataset.maapetitKeyCapture;
       if (capture === 'active' || Number(capture) > Date.now()) return;
       const now = Date.now();
-      if (action === 'start') {
+      if (action === 'minimapEdit') {
+        void invoke<boolean>('get_minimap_edit_mode')
+          .then((cur) => invoke('set_minimap_edit_mode', { editing: !cur }))
+          .catch((err) => log.warn('切换小地图编辑态失败:', err));
+      } else if (action === 'start') {
         if (now - lastStartTime < GLOBAL_HOTKEY_THROTTLE_MS) return;
         lastStartTime = now;
         document.dispatchEvent(
@@ -1408,12 +1484,95 @@ function App() {
       }
     };
 
+    const taskKeys = hotkeys?.globalEnabled
+      ? { start: startKey, stop: stopKey, toggleDialogue: toggleDialogueKey }
+      : {};
     return bindGlobalHotkeys(
-      { start: startKey, stop: stopKey, toggleDialogue: toggleDialogueKey },
+      { ...taskKeys, minimapEdit: minimapKey },
       triggerAction,
       setGlobalHotkeyError,
     );
-  }, [hotkeys?.globalEnabled, hotkeys?.startTasks, hotkeys?.stopTasks, hotkeys?.toggleDialogue]);
+  }, [hotkeys?.globalEnabled, hotkeys?.startTasks, hotkeys?.stopTasks, hotkeys?.toggleDialogue, minimapEditHotkey]);
+
+  // 同步悬浮小地图几何/外观/autoShow/语言到 Rust 权威态（解决独立 WebView2 存储隔离与重启几何丢失）
+  const minimapSettings = useAppStore((state) => state.minimapSettings);
+  const resolvedMinimapLang = i18n.resolvedLanguage || i18n.language || language;
+  const minimapLangSyncedRef = useRef<string | undefined>(undefined);
+  const minimapFromChildRef = useRef(false);
+  useEffect(() => {
+    if (!isTauri()) return;
+    const langChanged = minimapLangSyncedRef.current !== resolvedMinimapLang;
+    minimapLangSyncedRef.current = resolvedMinimapLang;
+    const broadcast = !minimapFromChildRef.current || langChanged;
+    minimapFromChildRef.current = false;
+    void invoke('sync_minimap_settings', {
+      settings: {
+        autoShow: Boolean(minimapSettings.autoShow),
+        x: minimapSettings.x ?? null,
+        y: minimapSettings.y ?? null,
+        width: minimapSettings.width,
+        height: minimapSettings.height,
+        opacity: minimapSettings.opacity,
+        viewMode: minimapSettings.viewMode,
+        zoom: minimapSettings.zoom,
+        language: resolvedMinimapLang,
+        windowMode: minimapSettings.windowMode ?? 'overlay',
+        allowCapture: minimapSettings.allowCapture ?? false,
+      },
+      broadcast,
+    }).catch(() => {});
+  }, [
+    minimapSettings.autoShow,
+    minimapSettings.x,
+    minimapSettings.y,
+    minimapSettings.width,
+    minimapSettings.height,
+    minimapSettings.opacity,
+    minimapSettings.viewMode,
+    minimapSettings.zoom,
+    minimapSettings.windowMode,
+    minimapSettings.allowCapture,
+    resolvedMinimapLang,
+  ]);
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    let alive = true;
+    let unlistenPrefs: (() => void) | null = null;
+    let unlistenNav: (() => void) | null = null;
+    void import('@tauri-apps/api/event').then(async ({ listen }) => {
+      const fn = await listen<Record<string, unknown>>('minimap:prefs-changed', (event) => {
+        if (!alive || !event.payload || typeof event.payload !== 'object') return;
+        const cur = useAppStore.getState().minimapSettings;
+        const diff: Record<string, unknown> = {};
+        for (const key of ['x', 'y', 'width', 'height', 'opacity', 'viewMode', 'zoom', 'windowMode', 'allowCapture'] as const) {
+          const val = event.payload[key];
+          if (val === undefined) continue;
+          if (cur[key] !== val) diff[key] = val;
+        }
+        if (Object.keys(diff).length > 0) {
+          minimapFromChildRef.current = true;
+          useAppStore.getState().updateMinimapSettings(diff);
+        }
+      });
+      if (alive) unlistenPrefs = fn;
+      else fn();
+
+      const fnNav = await listen<Record<string, unknown>>('minimap:navigate-requested', () => {
+        if (!alive) return;
+        void import('@/services/minimapNavService').then(({ startMinimapNavigation }) => {
+          void startMinimapNavigation();
+        });
+      });
+      if (alive) unlistenNav = fnNav;
+      else fnNav();
+    });
+    return () => {
+      alive = false;
+      if (unlistenPrefs) unlistenPrefs();
+      if (unlistenNav) unlistenNav();
+    };
+  }, []);
 
   // 监听托盘菜单事件（开始/停止任务）
   useEffect(() => {

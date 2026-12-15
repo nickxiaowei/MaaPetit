@@ -7,6 +7,10 @@ const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf
 it('ships without endpoints, update scheduling, upload or privileged HTTP commands', () => {
   const pi = JSON.parse(read('../../interface.json'));
   expect(pi.auto_update_ui).toBe(false);
+  expect(pi.auto_update_maafw).toBe(false);
+  expect(read('../src/services/aggregatorService.ts')).not.toMatch(/\bfetch\(|aggregator_fetch|aggregator_mutate|apiPost\(/);
+  expect(read('../src/components/settings/FeedbackSection.tsx')).not.toMatch(/openUrl|feedbackUrl/);
+  expect(read('../src-tauri/src/lib.rs')).not.toMatch(/wx_start|wx_restore|qq_bind_start|diagnostic_upload/);
   for (const key of ['telemetry', 'github', 'mirrorchyan_rid']) expect(pi).not.toHaveProperty(key);
   expect(read('../src/App.tsx')).not.toMatch(/silentUpdater|initTelemetry|tryAutoInstallUpdate|getPendingUpdateInfo/);
   expect(read('../src-tauri/src/lib.rs')).not.toMatch(/tauri_plugin_http|telemetry::|download_file|apply_full_update|start_web_server|send_external_notifications|aggregator_fetch/);

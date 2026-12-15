@@ -5,17 +5,18 @@
     "zh_tw": "resource/i18n/zh_cn.json",
     "en_us": "resource/i18n/en_us.json",
     "ja_jp": "resource/i18n/en_us.json",
-    "ko_kr": "resource/i18n/en_us.json"
+    "ko_kr": "resource/i18n/en_us.json",
+    "vi_vn": "resource/i18n/vi_vn.json"
   },
   "name": "MaaPetit",
   "label": "MaaPetit",
-  "version": "0.2.6-beta.4",
+  "version": "0.2.6-beta.6",
   "welcome": "$interface.welcome",
   "description": "$interface.description",
   "contact": "$interface.contact",
   "license": "AGPL-3.0-only AND LGPL-3.0-only AND Apache-2.0 AND MIT",
   "auto_update_ui": false,
-  "auto_update_maafw": true,
+  "auto_update_maafw": false,
   "icon": "resource/icon.png",
   "agent_OS": [
     "win",
@@ -132,6 +133,7 @@
   "import": [
     "options/GameKeys.json",
     "options/Runtime.json",
+    "options/Gathering.json",
     "tasks/StartGame.json",
     "tasks/Routine.json",
     "tasks/Fishing.json",
@@ -140,6 +142,8 @@
     "tasks/CloseGame.json",
     "tasks/Daily.json",
     "tasks/Exploration.json",
+    "tasks/Gathering.json",
+    "tasks/Navigation.json",
     "tasks/Presets.json",
     "tasks/AutoRecovery.json"
   ],

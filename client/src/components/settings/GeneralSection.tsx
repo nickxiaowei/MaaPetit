@@ -33,6 +33,8 @@ export function GeneralSection() {
     setFishingOverlayPreview,
     bumpFishingOverlayPreviewReset,
     resetFishingOverlayPosition,
+    minimapSettings,
+    updateMinimapSettings,
     setRightPanelWidth,
     setRightPanelCollapsed,
     setAddTaskPanelHeight,
@@ -66,6 +68,8 @@ export function GeneralSection() {
       setFishingOverlayPreview: state.setFishingOverlayPreview,
       bumpFishingOverlayPreviewReset: state.bumpFishingOverlayPreviewReset,
       resetFishingOverlayPosition: state.resetFishingOverlayPosition,
+      minimapSettings: state.minimapSettings,
+      updateMinimapSettings: state.updateMinimapSettings,
       setRightPanelWidth: state.setRightPanelWidth,
       setRightPanelCollapsed: state.setRightPanelCollapsed,
       setAddTaskPanelHeight: state.setAddTaskPanelHeight,
@@ -429,6 +433,20 @@ export function GeneralSection() {
 
               {fishingOverlay.enabled && (
             <div className="px-4 py-4 border-t border-border bg-bg-canvas space-y-4">
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-semibold text-text-primary">
+                    {t('settings.overlayAntiCapture')}
+                  </span>
+                  <HelpTip alwaysVisible content={t('settings.overlayAntiCaptureHint')} />
+                </div>
+                <SwitchButton
+                  ariaLabel={t('settings.overlayAntiCapture')}
+                  value={fishingOverlay.antiCapture}
+                  onChange={(v) => setFishingOverlay({ antiCapture: v })}
+                />
+              </div>
+
               {/* 1. 显示时机 */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -650,6 +668,22 @@ export function GeneralSection() {
               )}
             </>
           )}
+
+          {/* 寻路实时悬浮小地图自动弹出 */}
+          <div className="mp-set-row">
+            <div className="mp-set-row-left">
+              <div className="mp-set-row-label">
+                <span>{t('minimap.autoShowLabel')}</span>
+                <HelpTip alwaysVisible content={t('minimap.autoShowHint')} />
+              </div>
+            </div>
+            <div className="mp-set-row-right">
+              <SwitchButton
+                value={Boolean(minimapSettings.autoShow)}
+                onChange={(v) => updateMinimapSettings({ autoShow: v })}
+              />
+            </div>
+          </div>
 
           {/* 重置窗口布局 */}
           {isTauri() && (

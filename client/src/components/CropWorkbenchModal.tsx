@@ -3,11 +3,11 @@ import { DialogFrame } from './ui/DialogFrame';
 import { MobileNavTrigger } from './shell/MobileNavTrigger';
 import { CropHandbookDetail } from './handbook/CropHandbookDetail';
 import { HandbookBack, HandbookCard, HandbookChoice, HandbookLayoutToggle, HandbookMark, HandbookProgressPill, HandbookSearch,
-  handbookControl, handbookGrid, handbookSelected, type HandbookLayout, type ProgressFilter } from './handbook/HandbookUI';
+  WorkbenchNavigationBack, handbookControl, handbookGrid, handbookSelected, type HandbookLayout, type ProgressFilter } from './handbook/HandbookUI';
 import { HandbookItemIcon } from './handbook/HandbookItemIcon';
 import { cropDetails } from '@/utils/handbookCrops';
-import { matchesHandbookQuery, matchesProgress, readKnownProgress } from '@/utils/handbook';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { localizedItemName, matchesHandbookQuery, matchesProgress, readKnownProgress } from '@/utils/handbook';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useSaveWorkbenchProgress } from '@/hooks/useSaveWorkbenchProgress';
@@ -69,6 +69,7 @@ type FormationId = 'giant' | 'alien' | 'king' | 'radiant';
 export interface CropWorkbenchModalProps {
   open: boolean;
   onClose: () => void;
+  navigationBack?: () => void;
   variant?: 'modal' | 'page';
   backBanner?: ReactNode;
   initialTab?: CropWorkbenchTab;
@@ -85,6 +86,10 @@ interface StoredCropMeta {
 
 const KNOWN_FRUIT_IDS = new Set(CROP_CATALOG.flatMap((crop) => crop.fruits.map((fruit) => fruit.id)));
 const CROP_BY_SEED = new Map(CROP_CATALOG.map((crop) => [crop.seedId, crop]));
+
+function loadOwnedFruits(): Set<number> {
+  return readKnownProgress(CROP_OWNED_KEY, KNOWN_FRUIT_IDS);
+}
 
 function loadCropMeta(): StoredCropMeta {
   try {
@@ -119,6 +124,7 @@ function formatDuration(minutes: number, isZh: boolean): string {
 export function CropWorkbenchModal({
   open,
   onClose,
+  navigationBack,
   variant = 'modal',
   backBanner,
   initialTab = 'radiant',
@@ -129,6 +135,7 @@ export function CropWorkbenchModal({
 }: CropWorkbenchModalProps) {
   const { t, i18n } = useTranslation();
   const isZh = (i18n.language || 'zh-CN').toLowerCase().startsWith('zh');
+  const cropName = (crop: { seedId: number; name: string }) => localizedItemName(crop.name, cropDetails[crop.seedId]?.enName, i18n.language || 'zh-CN');
   const isPage = variant === 'page';
 
   const dialog = useRef<HTMLDivElement>(null);
@@ -137,13 +144,18 @@ export function CropWorkbenchModal({
   const [layout, setLayout] = useState<HandbookLayout>('grid');
   const [progressFilter, setProgressFilter] = useState<ProgressFilter>('all');
   const detailCrop = detailSeed == null ? undefined : CROP_BY_SEED.get(detailSeed);
-  useModalFocusTrap({ active: open && !isPage, containerRef: dialog, onEscape: detailCrop ? () => setDetailSeed(null) : onClose });
+  useModalFocusTrap({
+    active: open && !isPage,
+    containerRef: dialog,
+    onEscape: detailCrop ? () => setDetailSeed(null) : navigationBack ?? onClose,
+  });
   const [tab, setTab] = useState<CropWorkbenchTab>(initialTab);
   const [now, setNow] = useState(() => Date.now());
 
   // 持久化状态：种植等级、梦幻果王保底计数、153 种果实图鉴
   const [ownedFruits, setOwnedFruits] = useState<Set<number>>(() => readKnownProgress(CROP_OWNED_KEY, KNOWN_FRUIT_IDS));
   const [meta, setMeta] = useState<StoredCropMeta>(() => loadCropMeta());
+  const applyStoredMeta = useCallback((next: StoredCropMeta) => setMeta(next), []);
   const plantingLevel = meta.plantingLevel;
   const pityCount = meta.pityCount;
 
@@ -179,6 +191,7 @@ export function CropWorkbenchModal({
   const [useKingUnit, setUseKingUnit] = useState<boolean>(false);
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
+  const initializedModalRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -186,6 +199,9 @@ export function CropWorkbenchModal({
     if (isPage && jumpSeq !== undefined) {
       if (jumpSeq === 0 || jumpSeq === lastAppliedJumpSeqRef.current) return;
       lastAppliedJumpSeqRef.current = jumpSeq;
+    } else if (!isPage) {
+      if (initializedModalRef.current) return;
+      initializedModalRef.current = true;
     }
     setDetailSeed(initialCropSeedId ?? null);
     setTab(initialCropSeedId && CROP_BY_SEED.has(initialCropSeedId) ? 'handbook' : initialTab);
@@ -197,8 +213,14 @@ export function CropWorkbenchModal({
     return () => window.clearInterval(timer);
   }, [open]);
 
-  const saveFailed = useSaveWorkbenchProgress(CROP_OWNED_KEY, ownedFruits, open);
-  const metaSaveFailed = useSaveWorkbenchProgress(CROP_META_KEY, meta, open, JSON.stringify);
+  const saveFailed = useSaveWorkbenchProgress(CROP_OWNED_KEY, ownedFruits, open, undefined, {
+    load: loadOwnedFruits,
+    apply: setOwnedFruits,
+  });
+  const metaSaveFailed = useSaveWorkbenchProgress(CROP_META_KEY, meta, open, JSON.stringify, {
+    load: loadCropMeta,
+    apply: applyStoredMeta,
+  });
 
   const selectedCrop = useMemo(
     () => CROP_CATALOG.find((c) => c.seedId === selectedSeedId) ?? CROP_CATALOG[0],
@@ -401,6 +423,7 @@ export function CropWorkbenchModal({
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border bg-bg-secondary px-6 py-4">
           <div className="flex items-center gap-3.5 min-w-0">
+            {navigationBack && <WorkbenchNavigationBack onBack={navigationBack} />}
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/15 text-accent shrink-0 border border-accent/25">
               <Sprout className="h-6 w-6" />
             </div>
@@ -514,7 +537,7 @@ export function CropWorkbenchModal({
                     const detail = cropDetails[crop.seedId];
                     const fruitId = detail?.fruits.normal;
                     const planted = fruitId !== undefined && ownedFruits.has(fruitId);
-                    const name = isZh ? crop.name : detail?.enName || crop.name;
+                    const name = localizedItemName(crop.name, detail?.enName, i18n.language || 'zh-CN');
                     const cycleText = isZh
                       ? `${crop.stages} 天熟 · ${crop.rounds} 茬`
                       : crop.singleDay
@@ -600,7 +623,7 @@ export function CropWorkbenchModal({
                   </button>
                   <span className="text-xs text-text-secondary">
                     {t('cropWorkbench.cropSummaryMeta', {
-                      name: selectedCrop.name,
+                      name: cropName(selectedCrop),
                       cycle: selectedCrop.singleDay
                         ? t('cropWorkbench.singleDayCrop')
                         : t('cropWorkbench.multiDayCrop', { rounds: selectedCrop.rounds }),
@@ -630,7 +653,7 @@ export function CropWorkbenchModal({
                         )}
                       >
                         <HandbookItemIcon name={crop.name} size={24} />
-                        <span>{crop.name}</span>
+                        <span>{cropName(crop)}</span>
                         <span
                           className={clsx(
                             'rounded px-1 py-0.5 text-[10px] font-medium',
@@ -733,7 +756,7 @@ export function CropWorkbenchModal({
                               <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <span className="text-sm font-bold text-text-primary">
-                                    {entry.mutant.name}
+                                    {localizedItemName(entry.mutant.name, undefined, i18n.language || 'zh-CN')}
                                   </span>
                                   {entry.mutant.isMaterial && (
                                     <span className="rounded bg-warning/20 px-1.5 py-0.5 text-[10px] font-bold text-text-primary">
@@ -1583,7 +1606,7 @@ export function CropWorkbenchModal({
                               : 'border-border bg-bg-secondary text-text-primary hover:border-accent/45',
                           )}
                         >
-                          {crop.name}
+                          {cropName(crop)}
                         </button>
                       ))}
                     </div>
@@ -1861,7 +1884,7 @@ export function CropWorkbenchModal({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <HandbookItemIcon name={crop.name} size={28} />
-                          <span className="text-sm font-bold text-text-primary">{crop.name}</span>
+                          <span className="text-sm font-bold text-text-primary">{cropName(crop)}</span>
                           <span className="rounded-full bg-bg-tertiary px-2 py-0.5 text-xs font-mono text-text-secondary">
                             {cnt}/{crop.fruits.length}
                           </span>

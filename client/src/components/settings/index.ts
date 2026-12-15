@@ -4,5 +4,6 @@ export { HotkeySection } from './HotkeySection';
 export { GeneralSection } from './GeneralSection';
 export { AiAssistantSection } from './AiAssistantSection';
 export { DebugSection } from './DebugSection';
+export { FeedbackSection } from './FeedbackSection';
 export { AboutSection } from './AboutSection';
 export { CustomAccentModal } from './CustomAccentModal';

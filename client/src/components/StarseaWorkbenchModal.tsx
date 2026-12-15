@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Check, ChevronRight, MapPin, X } from 'lucide-react';
 import clsx from 'clsx';
 import { useHandbookProgress } from '@/hooks/useHandbookProgress';
-import { handbookName } from '@/utils/handbook';
+import { handbookName, neighborText } from '@/utils/handbook';
 import { creatureById } from '@/utils/handbookCreatures';
 import { getCompanions, neighborById } from '@/utils/handbookNeighbors';
 import { flowerTargets } from '@/utils/handbookFlowers';
@@ -46,6 +46,7 @@ type StarView = 'map' | 'grid' | 'list';
 interface Props {
   open: boolean;
   onClose: () => void;
+  navigationBack?: () => void;
   variant?: 'modal' | 'page';
   backBanner?: ReactNode;
   initialIsletId?: string | null;
@@ -105,7 +106,7 @@ function IsletDetails({
     {
       id: 'companions',
       label: group[0]
-        ? handbookName(group[0].neighbor.names, locale) + (group[0].hobby ? ' · ' + group[0].hobby : '')
+        ? handbookName(group[0].neighbor.names, locale) + (group[0].hobby ? ' · ' + neighborText(group[0].hobby, locale) : '')
         : t('handbook.companions'),
     },
   ];
@@ -119,7 +120,7 @@ function IsletDetails({
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-accent">
                 {getRegion(islet.region ?? 'encounter')} · {label(islet.type)}
-                {islet.plus ? '（进阶）' : ''}
+                {islet.plus ? t('handbook.plusSuffix') : ''}
               </p>
               <h3 className="mt-1 text-base font-bold text-text-primary leading-tight truncate">
                 {name}
@@ -203,10 +204,10 @@ function IsletDetails({
                                   {handbookName(creature.names, locale)}
                                 </span>
                                 {creature.rank === 3 && (
-                                  <span className="mp-pill gold shrink-0">金色</span>
+                                  <span className="mp-pill gold shrink-0">{label('gold')}</span>
                                 )}
                                 {creature.rank === 2 && (
-                                  <span className="mp-pill purple shrink-0">紫色</span>
+                                  <span className="mp-pill purple shrink-0">{label('purple')}</span>
                                 )}
                               </button>
                               <div className="flex items-center gap-1 shrink-0">
@@ -219,7 +220,7 @@ function IsletDetails({
                                   className="inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-xs text-text-secondary hover:bg-bg-panel hover:text-accent transition-colors"
                                 >
                                   <MapPin className="w-3 h-3 shrink-0" />
-                                  <span>点亮</span>
+                                  <span>{t('handbook.locateOnIslet')}</span>
                                 </button>
                                 {onJumpToCreature && (
                                   <button
@@ -260,7 +261,7 @@ function IsletDetails({
                   {t('handbook.specialties')}
                 </h4>
                 <span className="text-xs text-text-muted tabular-nums">
-                  {islet.specialties.length} 项
+                  {t('handbook.specialtyCount', { count: islet.specialties.length })}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -317,7 +318,7 @@ function IsletDetails({
                     <HandbookItemIcon name={neighbor.names['zh-CN']} size={16} rounded />
                     <span>
                       {handbookName(neighbor.names, locale)}
-                      {hobby ? ` · ${hobby}` : ''}
+                      {hobby ? ` · ${neighborText(hobby, locale)}` : ''}
                     </span>
                     {onJumpToNeighbor && <ChevronRight className="w-3.5 h-3.5 text-text-muted" />}
                   </button>
@@ -501,7 +502,7 @@ function IsletDetails({
               active={rank === 2}
               onClick={onJumpToNeighbor && (() => onJumpToNeighbor(neighbor.id))}
             >
-              {handbookName(neighbor.names, locale)} {rank === 2 && '☆'} {hobby && `· ${hobby}`}
+              {handbookName(neighbor.names, locale)} {rank === 2 && '☆'} {hobby && `· ${neighborText(hobby, locale)}`}
             </HandbookLink>
           ))}
         </div>
@@ -554,6 +555,7 @@ function IsletDetails({
 export function StarseaWorkbenchModal({
   open,
   onClose,
+  navigationBack,
   variant = 'modal',
   backBanner,
   initialIsletId,
@@ -583,6 +585,7 @@ export function StarseaWorkbenchModal({
   const { owned, saveFailed, toggle } = useHandbookProgress('maapetit-starsea-visited-v1', IDS, open);
 
   const lastAppliedJumpSeqRef = useRef<number>(0);
+  const initializedModalRef = useRef(false);
 
   // Sync second/subsequent deep-link targets when Starsea workbench is already mounted
   useEffect(() => {
@@ -590,6 +593,9 @@ export function StarseaWorkbenchModal({
     if (isPage && jumpSeq !== undefined) {
       if (jumpSeq === 0 || jumpSeq === lastAppliedJumpSeqRef.current) return;
       lastAppliedJumpSeqRef.current = jumpSeq;
+    } else if (!isPage) {
+      if (initializedModalRef.current) return;
+      initializedModalRef.current = true;
     }
     if (initialIsletId) {
       const target = isletById.get(initialIsletId);
@@ -956,7 +962,7 @@ export function StarseaWorkbenchModal({
               <span className="font-semibold text-accent">
                 {getRegion(islet.region ?? 'encounter')} ·{' '}
                 {t(`handbook.labels.${islet.type}`, { defaultValue: islet.type })}
-                {islet.plus ? '（进阶）' : ''}
+                {islet.plus ? t('handbook.plusSuffix') : ''}
               </span>
             }
             headerRight={
@@ -1022,6 +1028,7 @@ export function StarseaWorkbenchModal({
     <HandbookModal
       open={open}
       onClose={onClose}
+      navigationBack={navigationBack}
       onBack={selected ? () => setSelected(null) : undefined}
       title={t('handbook.starsea')}
       saveFailed={saveFailed}
