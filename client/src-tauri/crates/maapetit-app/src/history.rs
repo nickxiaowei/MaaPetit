@@ -37,7 +37,7 @@ struct RunId(String);
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Run {
     id: RunId,
-    instance: String,
+    pub(super) instance: String,
     pub(super) trigger: Trigger,
     #[serde(skip)]
     pub(super) started_at: i64,

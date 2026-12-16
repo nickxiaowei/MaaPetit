@@ -12,6 +12,20 @@ fn enabled() -> Option<u16> {
 pub(crate) fn finished(record: &Record) -> Option<impl std::future::Future<Output = ()> + Send + 'static> {
     let revision = REVISION.subscribe();
     enabled()?;
+    let message = result_message(record)?;
+    Some(async move {
+        if !revision.has_changed().unwrap_or(true) {
+            let _ = deliver(message).await;
+        }
+    })
+}
+
+fn result_message(record: &Record) -> Option<String> {
+    // EXPLORATION_INSTANCE_ID in client/src/types/exploration.ts. This background
+    // run stops to yield the window before a regular task can start.
+    if record.run.instance == "maapetit-exploration" {
+        return None;
+    }
     let title = match record.outcome {
         Outcome::Completed => "任务完成",
         Outcome::Stopped => "任务已停止",
@@ -22,13 +36,8 @@ pub(crate) fn finished(record: &Record) -> Option<impl std::future::Future<Outpu
     };
     let done = record.tasks.iter().filter(|(_, s)| matches!(s, TaskStatus::Succeeded)).count();
     let elapsed = (record.finished_at - record.run.started_at).max(0) / 1000;
-    let message = format!("MaaPetit · {title}\n成功 {done}/{} 项，耗时 {} 分 {} 秒",
-        record.expected, elapsed / 60, elapsed % 60);
-    Some(async move {
-        if !revision.has_changed().unwrap_or(true) {
-            let _ = deliver(message).await;
-        }
-    })
+    Some(format!("MaaPetit · {title}\n成功 {done}/{} 项，耗时 {} 分 {} 秒",
+        record.expected, elapsed / 60, elapsed % 60))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,6 +100,23 @@ fn items_by_day(stats: &Value) -> Option<impl Iterator<Item=&Value>> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn yielding_window_is_silent_but_real_task_stops_still_notify() {
+        use crate::history::{Run, Trigger};
+        let mut record = Run::new("maapetit-exploration", Trigger::Manual)
+            .finish(Err(Outcome::Stopped));
+        record.expected = 1;
+        record.tasks = Box::new([(1, TaskStatus::Succeeded)]);
+        record.finished_at = record.run.started_at + 38_000;
+        assert_eq!(result_message(&record), None);
+
+        record.run.instance = "daily".into();
+        assert_eq!(
+            result_message(&record).as_deref(),
+            Some("MaaPetit · 任务已停止\n成功 1/1 项，耗时 0 分 38 秒")
+        );
+    }
 
     #[test]
     fn progress_is_task_scoped_and_never_forwards_account_fields() {
