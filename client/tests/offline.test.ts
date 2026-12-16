@@ -14,6 +14,15 @@ it('ships without endpoints, update scheduling, upload or privileged HTTP comman
   for (const key of ['telemetry', 'github', 'mirrorchyan_rid']) expect(pi).not.toHaveProperty(key);
   expect(read('../src/App.tsx')).not.toMatch(/silentUpdater|initTelemetry|tryAutoInstallUpdate|getPendingUpdateInfo/);
   expect(read('../src-tauri/src/lib.rs')).not.toMatch(/tauri_plugin_http|telemetry::|download_file|apply_full_update|start_web_server|send_external_notifications|aggregator_fetch/);
+  // The host now registers commands and HTTP routes in separate crates.
+  expect(read('../src-tauri/Cargo.toml')).not.toMatch(/tauri-plugin-http|maapetit-(telemetry|notification|aggregator|update)/);
+  expect(read('../src-tauri/src/commands/mod.rs')).not.toMatch(/telemetry_init|download_file|send_external_notifications|aggregator_fetch|wx_start|qq_bind_start/);
+  const web = read('../src-tauri/crates/maapetit-web/src/lib.rs');
+  expect(web).not.toMatch(/UdpSocket|\/(updates|notifications|aggregator)\b/);
+  const server = read('../src-tauri/crates/maapetit-web/src/server.rs');
+  expect(server).toContain('let ip = Ipv4Addr::LOCALHOST;');
+  expect(server).not.toMatch(/Ipv4Addr::UNSPECIFIED|Ipv6Addr::UNSPECIFIED/);
+  expect(read('../src-tauri/crates/maapetit-maa/src/mxu_actions.rs')).not.toContain('MXU_WEBHOOK_ACTION');
   expect(read('../src-tauri/capabilities/default.json')).not.toContain('http:');
   const csp = JSON.parse(read('../src-tauri/tauri.conf.json')).app.security.csp;
   expect(csp).toContain("connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;");

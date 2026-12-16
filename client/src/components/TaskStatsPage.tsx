@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { command, query, watchJournal } from '@/services/hostClient';
 import clsx from 'clsx';
 import { SelectDropdown } from './ui/SelectDropdown';
 import { toast } from 'sonner';
@@ -27,7 +26,6 @@ import { useOptionalShell } from '@/components/shell/ShellContext';
 import { MobileNavTrigger } from '@/components/shell/MobileNavTrigger';
 import { MobileSheet } from '@/components/shell/MobileSheet';
 import { useExplorationStore } from '@/services/explorationService';
-import { apiGet, apiPost } from '@/utils/backendApi';
 import { isTauri } from '@/utils/paths';
 import { calculateCatchRatePct } from '@/utils/fishingStats';
 import { matchesPinyinText } from '@/utils/pinyinSearch';
@@ -149,15 +147,11 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
   }, []);
 
   const fetchStatsByKey = useCallback(async (accountKey: string | null) => {
-    return isTauri()
-      ? await invoke<FishingStatsResponse>('get_fishing_stats', { accountKey })
-      : await apiGet<FishingStatsResponse>(buildFishingStatsApiPath('/fishing-stats', accountKey));
+    return query<FishingStatsResponse>('get_fishing_stats', buildFishingStatsApiPath('/fishing-stats', accountKey), { accountKey });
   }, []);
 
   const fetchHarvestStatsByKey = useCallback(async (accountKey: string | null) => {
-    return isTauri()
-      ? await invoke<HarvestStatsResponse>('get_harvest_stats', { accountKey })
-      : await apiGet<HarvestStatsResponse>(buildHarvestStatsApiPath('/harvest-stats', accountKey));
+    return query<HarvestStatsResponse>('get_harvest_stats', buildHarvestStatsApiPath('/harvest-stats', accountKey), { accountKey });
   }, []);
 
   const foregroundLoadSeqRef = useRef(0);
@@ -242,14 +236,11 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
       setClearing(true);
       try {
         if (targetReportKind === 'fish') {
-          const res = isTauri()
-            ? await invoke<FishingStatsResponse>('clear_fishing_stats', {
-                accountKey: target.key,
-              })
-            : await apiPost<FishingStatsResponse>(
-                buildFishingStatsApiPath('/fishing-stats/clear', target.key),
-                {},
-              );
+          const res = await command<FishingStatsResponse>(
+            'clear_fishing_stats',
+            buildFishingStatsApiPath('/fishing-stats/clear', target.key),
+            { accountKey: target.key },
+          );
           if (seq === requestSeqRef.current) {
             selectedAccountKeyRef.current = res.selected_key;
             setSelectedAccountKey(res.selected_key);
@@ -262,15 +253,11 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
               : t('stats.page.toast.cleared.fish'),
           );
         } else {
-          const res = isTauri()
-            ? await invoke<HarvestStatsResponse>('clear_harvest_stats', {
-                accountKey: target.key,
-                kind: targetReportKind,
-              })
-            : await apiPost<HarvestStatsResponse>(
-                buildHarvestStatsApiPath('/harvest-stats/clear', target.key, targetReportKind),
-                {},
-              );
+          const res = await command<HarvestStatsResponse>(
+            'clear_harvest_stats',
+            buildHarvestStatsApiPath('/harvest-stats/clear', target.key, targetReportKind),
+            { accountKey: target.key, kind: targetReportKind },
+          );
           if (seq === requestSeqRef.current) {
             setHarvestData(res);
             setHarvestError('');
@@ -295,21 +282,10 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     void loadStats();
-    if (!isTauri()) return;
-    let disposed = false;
-    const unlisteners: Array<() => void> = [];
-    for (const evt of ['fishing-stats-changed', 'harvest-stats-changed']) {
-      void listen(evt, () => {
-        if (!disposed) void loadStats(true);
-      }).then((fn) => {
-        if (disposed) fn();
-        else unlisteners.push(fn);
-      });
-    }
-    return () => {
-      disposed = true;
-      unlisteners.forEach((fn) => fn());
-    };
+    const refresh = () => void loadStats(true);
+    const fishing = watchJournal('fishing-stats-changed', refresh);
+    const harvest = watchJournal('harvest-stats-changed', refresh);
+    return () => { fishing(); harvest(); };
   }, [loadStats]);
 
   // 钓鱼任务或常驻辅助运行中时每 5 秒轻量刷新一次，实时展示最新渔获
@@ -654,7 +630,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 disabled={loading}
                 aria-label={t('redesign.mobile.refreshStats', '刷新统计')}
                 title={t('redesign.mobile.refreshStats', '刷新统计')}
-                className="w-9 h-9 rounded-[8px] border border-border-strong bg-bg-elevated text-text-secondary hover:bg-bg-hover hover:text-text-primary inline-flex items-center justify-center shrink-0 shadow-[var(--mp-shadow-ctrl)] transition-colors disabled:opacity-50"
+                className="mp-icon-btn"
               >
                 <RefreshCw className={clsx('w-4 h-4', loading && 'animate-spin')} />
               </button>
@@ -663,7 +639,7 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 onClick={() => setMobileMoreOpen(true)}
                 aria-label={t('redesign.mobile.moreActions', '更多操作')}
                 title={t('redesign.mobile.moreActions', '更多操作')}
-                className="w-9 h-9 rounded-[8px] border border-border-strong bg-bg-elevated text-text-secondary hover:bg-bg-hover hover:text-text-primary inline-flex items-center justify-center shrink-0 shadow-[var(--mp-shadow-ctrl)] transition-colors"
+                className="mp-icon-btn"
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
@@ -722,10 +698,12 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                     onClick={handleExportJson}
                     disabled={loading || !availableDayKeys.length || !clearTarget}
                     title={t(`stats.page.export.${reportKind}`)}
-                    className="mp-btn mp-btn-sm"
+                    className="mp-btn mp-btn-sm mp-header-action"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    <span>{t('stats.page.header.export')}</span>
+                    <span className="mp-header-action-label">
+                      {t('stats.page.header.export')}
+                    </span>
                   </button>
                 </>
               )}
@@ -733,10 +711,11 @@ export function TaskStatsPage({ onClose }: { onClose: () => void }) {
                 type="button"
                 onClick={() => void loadStats()}
                 disabled={loading}
-                className="mp-btn mp-btn-sm"
+                title={t('stats.page.header.refresh')}
+                className="mp-btn mp-btn-sm mp-header-action"
               >
                 <RefreshCw className={clsx('h-3.5 w-3.5', loading && 'animate-spin')} />
-                <span>{t('stats.page.header.refresh')}</span>
+                <span className="mp-header-action-label">{t('stats.page.header.refresh')}</span>
               </button>
               <button
                 type="button"

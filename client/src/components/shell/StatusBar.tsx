@@ -17,7 +17,7 @@ import { WindowPinControl } from './WindowPinControl';
 export function StatusBar() {
   const { t } = useTranslation();
   const isMobile = useIsMobile();
-  const { connectAnchorRef, connectPopoverOpen, toggleConnectPopover, navigateRootPage } =
+  const { connectAnchorRef, connectPopoverOpen, toggleConnectPopover, navigateRootPage, sidebarCollapsed } =
     useShell();
   const [now, setNow] = useState(() => Date.now());
 
@@ -171,8 +171,15 @@ export function StatusBar() {
 
   return (
     <footer className="h-8 shrink-0 bg-bg-chrome border-t border-border-chrome flex items-stretch text-xs text-text-secondary select-none">
-      {/* Left 180px block flush-aligned with DesktopSidebar seam (Option B: x=12px pill edge, x=20px dot aligned to nav icons) */}
-      <div className="w-[var(--mp-sidebar-width)] shrink-0 border-r border-border-chrome px-3 flex items-center justify-start min-w-0">
+      {/* Left block flush-aligned with DesktopSidebar seam; follows the rail width when collapsed */}
+      <div
+        className={clsx(
+          'shrink-0 border-r border-border-chrome flex items-center min-w-0',
+          sidebarCollapsed
+            ? 'w-[var(--mp-sidebar-collapsed-width)] justify-center px-0'
+            : 'w-[var(--mp-sidebar-width)] justify-start px-3',
+        )}
+      >
         <button
           id="connection-panel"
           ref={connectAnchorRef}
@@ -180,18 +187,24 @@ export function StatusBar() {
           data-connect-trigger="true"
           onClick={(e) => toggleConnectPopover(e.currentTarget)}
           aria-expanded={connectPopoverOpen}
-          className={clsx('mp-conn-pill min-w-0', connectionPill.className)}
-          title={connectionTitle}
+          aria-label={sidebarCollapsed ? connectionPill.label : undefined}
+          className={clsx(
+            'mp-conn-pill min-w-0',
+            connectionPill.className,
+            sidebarCollapsed && '!w-6 !px-0 !gap-0 justify-center',
+          )}
+          title={sidebarCollapsed ? (connectionTitle ?? connectionPill.label) : connectionTitle}
         >
           <span
             className={clsx('w-[7px] h-[7px] rounded-full shrink-0', connectionPill.dotClassName)}
           />
-          <span className="truncate">{connectionPill.label}</span>
-          {connectPopoverOpen ? (
-            <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
-          ) : (
-            <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
-          )}
+          {!sidebarCollapsed && <span className="truncate">{connectionPill.label}</span>}
+          {!sidebarCollapsed &&
+            (connectPopoverOpen ? (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+            ) : (
+              <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+            ))}
         </button>
       </div>
 

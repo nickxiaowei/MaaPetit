@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 
 pub fn get_webview2_runtime_dir() -> Result<PathBuf, String> {
-    let project_dir = mxu_lib::commands::utils::get_exe_directory()?;
+    let project_dir = maapetit_storage::get_exe_directory()?;
     Ok(project_dir.join("cache").join("webview2_runtime"))
 }
 
