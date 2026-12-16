@@ -38,7 +38,7 @@ export interface LoadResult {
   interface: ProjectInterface;
   translations: Record<string, Record<string, string>>;
   basePath: string;
-  dataPath: string; // 数据目录（macOS: ~/Library/Application Support/MXU/，其他平台同 basePath）
+  dataPath: string; // 可写数据目录，由宿主指定，可能与资源目录不同
   webServerPort?: number; // 后端 Web 服务器实际监听端口（浏览器模式下用于 WS 直连）
   backendOS?: string; // 后端真实 OS（用于控制器过滤、更新匹配等；Tauri/HTTP 路径填充，dev 预览为空）
   backendArch?: string; // 后端真实架构
@@ -444,7 +444,7 @@ export async function autoLoadInterface(): Promise<LoadResult> {
     const basePath = relativeBasePath ? `${exeDir}/${relativeBasePath}` : exeDir;
     log.info('basePath (绝对路径):', basePath);
 
-    // 获取数据目录（macOS 使用 Application Support，其他平台同 basePath）
+    // 用户数据与可替换的程序文件分开存放。
     const dataPath = await getDataDir();
     log.info('dataPath (数据目录):', dataPath);
 

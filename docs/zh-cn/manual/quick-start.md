@@ -10,6 +10,16 @@
 
 ## 下载与解压
 
+### 离线版的可选 QQ 私聊
+
+在桌面端选择「设置 → QQ 私聊通知」，开启后生成二维码，用手机 QQ 确认并添加机器人为好友，再用「发送测试消息」验证。启用后会发送任务完成、启动失败、执行失败和停止摘要。砍树和桥上钓鱼共用这里的间隔。海岸和鱼塘钓鱼请在各自任务里打开定时通知并设置分钟数。
+
+默认关闭。只有开启后才允许直接连接 `q.qq.com`、`bots.qq.com`、`api.sgroup.qq.com`，用于绑定、授权和私聊。报告仅含固定状态、时长及数字，不发送截图、日志或游戏 UID。关闭后停止发送并保留本机绑定。解绑会删除系统凭据库中的绑定信息，不会删除 QQ 好友。离线或应用崩溃时不能保证送达，失败的消息不会排队补发。
+
+> Windows 离线版解压后运行 `MaaPetit.exe`。设置保存在 `%LOCALAPPDATA%\MaaPetit-Offline\config`，同一 Windows 用户更新时可以解压到新目录。下方下载和在线更新说明仅适用于上游版本。
+>
+> 首次迁移前退出旧版。将新版与旧版的解压目录并排放置，首次启动时核对提示中的旧配置来源。也可以在首次运行前把旧版的 `config` 复制到新版 EXE 旁，程序会优先从这里导入。已有用户配置目录不会被替换。请保留旧版，确认任务和设置正常后再自行整理。旧缓存和日志不迁移。
+
 1. 前往 [GitHub Releases](https://github.com/architect9331/MaaPetit/releases) 或 [Mirror酱](https://mirrorchyan.com/zh/projects?rid=MaaPetit&source=maapetit_readme) 下载最新的 Windows x64 运行包（文件名形如 `MaaPetit-v*-win-x86_64.zip`）。
 2. 将压缩包**完整解压**到一个独立的普通文件夹，例如 `D:\Tools\MaaPetit`。
 3. 不要直接在压缩包预览窗口内双击 `MaaPetit.exe`，也不要把文件夹放进 `C:\Program Files`、`C:\Windows` 等受系统权限保护的目录，以免配置文件或在线增量更新因权限不足无法保存。

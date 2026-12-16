@@ -1,5 +1,9 @@
 //! Shared project configuration, backup recovery and credential migration.
 mod app_config;
+#[cfg(windows)]
+mod portable;
+#[cfg(windows)]
+pub use portable::import_portable_config;
 mod error;
 mod keychain;
 mod redact;

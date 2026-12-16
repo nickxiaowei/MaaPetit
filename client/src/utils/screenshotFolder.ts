@@ -15,7 +15,7 @@ export async function openScreenshotFolder(value: string, fallback: string): Pro
   const homePrefix = path.match(/^~(?:[/\\]+|$)/);
   const target = homePrefix
     ? await resolve(await homeDir(), path.slice(homePrefix[0].length))
-    : await resolve(await invoke<string>('get_exe_dir'), path);
+    : await resolve(await invoke<string>('get_data_dir'), path);
   // Recursive mkdir also succeeds on existing folders, but rejects regular files.
   await mkdir(target, { recursive: true });
   await openDirectory(target);

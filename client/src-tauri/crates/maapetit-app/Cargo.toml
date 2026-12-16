@@ -4,7 +4,17 @@ version.workspace = true
 edition = "2021"
 publish = false
 
+[features]
+qq = ["dep:maapetit-credentials", "dep:reqwest", "dep:qrcode", "dep:aes-gcm", "dep:base64", "dep:getrandom", "dep:urlencoding", "tokio/sync"]
+
 [dependencies]
+maapetit-credentials = { workspace = true, optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+qrcode = { version = "0.14", default-features = false, features = ["svg"], optional = true }
+aes-gcm = { version = "0.10", optional = true }
+base64 = { workspace = true, optional = true }
+getrandom = { version = "0.2", optional = true }
+urlencoding = { version = "2.1", optional = true }
 maapetit-account.workspace = true
 maapetit-config.workspace = true
 maapetit-core.workspace = true

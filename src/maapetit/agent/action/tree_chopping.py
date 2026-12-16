@@ -27,6 +27,7 @@ import numpy as np
 
 from maa.custom_action import CustomAction
 
+from maapetit.agent.tree_progress import report_tree_points
 from maapetit.agent.client_config import parse_custom_param
 from maapetit.agent import diagnostics
 from maapetit.agent.daily.exploration import DialogueDetector, PickupDetector
@@ -1946,6 +1947,7 @@ def _run_tree_chopping_route(
                 if outcome == "stopped":
                     break
                 trees_chopped += 1
+                report_tree_points(trees_chopped)
                 inline_done = True
                 inline_progress = 0.0
                 ahead_target_dy = None
@@ -2000,6 +2002,7 @@ def _run_tree_chopping_route(
                     break
                 if outcome != "no_tree":
                     trees_chopped += 1
+                    report_tree_points(trees_chopped)
                 # Walk back from the task tile onto the road column (the character faces the trunk, so the
                 # first tap turns around first), then remember the spur at its live offset so it is never
                 # chopped again.

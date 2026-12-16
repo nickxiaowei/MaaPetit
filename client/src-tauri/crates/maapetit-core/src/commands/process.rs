@@ -137,7 +137,7 @@ pub async fn run_pretask(
 
     #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_mut))]
     let mut cmd = maapetit_platform::build_launch_command(&resolved_program, &args, false);
-    #[cfg(target_os = "macos")]
+    #[cfg(any(windows, target_os = "macos"))]
     cmd.env("MAAPETIT_DATA_DIR", maapetit_storage::get_app_data_dir()?);
     #[cfg(windows)]
     {

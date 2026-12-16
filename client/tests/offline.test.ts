@@ -4,7 +4,7 @@ import { dispatchExternalNotification } from '../src/utils/sendExternalNotificat
 
 const read = (name: string) => readFileSync(new URL(name, import.meta.url), 'utf8');
 
-it('ships without endpoints, update scheduling, upload or privileged HTTP commands', () => {
+it('keeps the webview offline and excludes updates, uploads and generic HTTP commands', () => {
   const pi = JSON.parse(read('../../interface.json'));
   expect(pi.auto_update_ui).toBe(false);
   expect(pi.auto_update_maafw).toBe(false);
@@ -26,6 +26,19 @@ it('ships without endpoints, update scheduling, upload or privileged HTTP comman
   expect(read('../src-tauri/capabilities/default.json')).not.toContain('http:');
   const csp = JSON.parse(read('../src-tauri/tauri.conf.json')).app.security.csp;
   expect(csp).toContain("connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;");
+});
+
+it('limits private QQ to a native, opt-in, fixed-destination channel', () => {
+  const qq = read('../src-tauri/crates/maapetit-app/src/qq.rs');
+  const hosts = new Set([...qq.matchAll(/https?:\/\/([^/"]+)/g)].map(m => m[1]));
+  expect(hosts).toEqual(new Set(['q.qq.com', 'bots.qq.com', 'api.sgroup.qq.com']));
+  expect(qq).toMatch(/enabled:\s*false/);
+  expect(qq).toContain('.https_only(true)');
+  expect(qq).toContain('.no_proxy()');
+  expect(qq).toContain('redirect::Policy::none()');
+  expect(qq).not.toMatch(/\.multipart\(|\.form\(|\.attachment\(/);
+  expect(read('../src-tauri/src/commands/mod.rs')).toContain('window.label() != "main"');
+  expect(read('../src-tauri/crates/maapetit-web/src/lib.rs')).not.toContain('qq_private');
 });
 
 it('ignores external notification destinations from legacy configs', async () => {

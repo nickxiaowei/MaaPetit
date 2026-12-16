@@ -15,6 +15,7 @@ import type { FailureFeedback } from '@/utils/taskFailureFeedback';
 import { getInterfaceLangKey } from '@/i18n';
 import type { CustomAccent } from '@/themes';
 import type { InterfaceSettingSection, ProjectInterface } from '@/types/interface';
+import { QQPrivateSection } from './settings/QQPrivateSection';
 import { isTauri, isWindowsOS } from '@/utils/paths';
 import { HelpTip } from '@/components/ui/HelpTip';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -253,6 +254,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
     items.push({ id: 'general', labelKey: 'settings.general' });
     items.push({ id: 'hotkeys', labelKey: 'settings.hotkeys' });
     if (tauriRuntime) {
+      items.push({ id: 'qq-private', labelKey: 'qqPrivate.title' });
       items.push({ id: 'ai-assistant', labelKey: 'settings.aiAssistant' });
     }
     items.push(
@@ -412,6 +414,7 @@ export function SettingsPage({ onClose }: SettingsPageProps) {
 
             {effectiveSection === 'hotkeys' && <HotkeySection />}
 
+            {effectiveSection === 'qq-private' && tauriRuntime && <QQPrivateSection />}
             {effectiveSection === 'ai-assistant' && tauriRuntime && <AiAssistantSection />}
 
 

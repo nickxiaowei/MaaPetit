@@ -14,6 +14,16 @@ Follow these steps to extract the portable package, verify display and permissio
 
 ## Download & Extraction
 
+### Optional QQ messages in the offline build
+
+Open **Settings → QQ messages** on the desktop, enable the channel, scan the QR code in mobile QQ, add the bot as a friend and send a test message. The app reports completion, startup failures, execution failures and stops. Tree chopping and bridge fishing share an interval here. Enable and configure coastal and pond reports separately in each task.
+
+The channel is off by default. When enabled it connects directly to `q.qq.com`, `bots.qq.com` and `api.sgroup.qq.com` for pairing, authorization and private messages. Reports contain fixed status text, durations and counts only. No screenshots, logs or game UID are sent. Turning it off preserves the pairing. Unpairing removes local binding data from the system credential vault and leaves QQ contacts intact. Delivery may fail offline or during a crash. Failed reports are not queued.
+
+> For the offline Windows build, extract the archive and run `MaaPetit.exe`. Settings live in `%LOCALAPPDATA%\MaaPetit-Offline\config`. The same Windows user can extract future versions to new folders. The online download and update instructions below apply only to upstream builds.
+>
+> Close the old app first. Extract the new version alongside the old one and check the suggested source on first launch. Alternatively, copy the old `config` folder next to the new EXE before launching it. That copy takes priority. Existing profile folders are never replaced. Keep the original until you have checked your tasks and settings. Old caches and logs stay in place.
+
 1. Open [GitHub Releases](https://github.com/architect9331/MaaPetit/releases) (or [MirrorChyan](https://mirrorchyan.com/zh/projects?rid=MaaPetit&source=maapetit_readme) if you use a MirrorChyan CDK) and download the **Windows x64 full package**: `MaaPetit-v*-win-x86_64.zip`.
 2. Extract the entire archive into a dedicated folder with normal user write permissions, such as `D:\Apps\MaaPetit\`.
 

@@ -698,6 +698,24 @@ export default {
   },
 
   // 設定
+  qqPrivate: {
+    title: "QQ 私訊通知",
+    enable: "允許連線至騰訊 QQ",
+    privacy: "僅連線至 QQ 的綁定、授權與私訊服務。綁定後會傳送任務結果、耗時和數量，不傳送遊戲 UID、截圖或記錄。",
+    bound: "已綁定 · 憑證已存入系統認證管理員",
+    unbound: "尚未綁定",
+    hint: "使用手機 QQ 掃碼確認，再將機器人加為好友。關閉通知會保留綁定，解除綁定會清除本機憑證。",
+    bind: "產生綁定 QR 碼",
+    scanned: "請在手機 QQ 上確認",
+    wait: "請於 5 分鐘內掃碼",
+    cancel: "取消",
+    test: "傳送測試訊息",
+    unbind: "解除本機綁定",
+    confirm: "確認解除並關閉",
+    interval: "砍樹與橋上釣魚間隔（1–1440 分鐘）",
+    save: "儲存間隔",
+    fishing: "海岸和魚塘釣魚請分別在任務選項中開啟定時通知並設定間隔。統計不可用時只回報執行時間。",
+  },
   settings: {
     title: '設定',
     autoSaveHint: '所有變更自動儲存',

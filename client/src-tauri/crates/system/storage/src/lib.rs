@@ -58,9 +58,17 @@ fn default_app_data_dir() -> Result<PathBuf, String> {
         Ok(path)
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(windows, not(debug_assertions)))]
     {
-        // Windows/Linux 保持便携式，使用基础目录（默认 exe 所在目录）
+        let root = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .ok_or("LOCALAPPDATA 不可用，无法定位 MaaPetit 用户数据")?;
+        Ok(root.join("MaaPetit-Offline"))
+    }
+
+    #[cfg(all(not(target_os = "macos"), any(not(windows), debug_assertions)))]
+    {
         get_exe_directory()
     }
 }
@@ -68,7 +76,7 @@ fn default_app_data_dir() -> Result<PathBuf, String> {
 /// 获取应用数据目录
 /// - 若宿主已注入覆盖路径（如 `maapetitd --data-dir`），优先返回覆盖路径
 /// - macOS: ~/Library/Application Support/MXU/
-/// - Windows/Linux: exe 所在目录（保持便携式部署）
+/// - Windows 发布版使用 %LOCALAPPDATA%/MaaPetit-Offline，其余使用项目目录。
 pub fn get_app_data_dir() -> Result<PathBuf, String> {
     resolve_dir_with_override(
         DATA_DIR_OVERRIDE.get().map(PathBuf::as_path),

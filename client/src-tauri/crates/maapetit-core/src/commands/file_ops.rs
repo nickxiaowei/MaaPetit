@@ -672,6 +672,16 @@ fn collect_recent_collection_files(data_dir: &Path) -> Result<Vec<ExportEntry>, 
 }
 
 pub fn resolve_local_file_path(filename: &str) -> Result<PathBuf, String> {
+    // Only the local workbench and route files live under the user profile.
+    // Keep bundled documents and resources relative to the executable.
+    let relative = Path::new(filename);
+    if relative == Path::new("config/flower_scan.json")
+        || relative == Path::new("config/route_recording.json")
+        || (relative.parent() == Some(Path::new("config/routes"))
+            && relative.extension().is_some_and(|ext| ext == "json"))
+    {
+        return Ok(get_app_data_dir()?.join(relative));
+    }
     let exe_dir = get_exe_directory()?;
     let file_path = normalize_path(&exe_dir.join(filename).to_string_lossy());
     // 防止路径穿越，确保仍在 exe 目录下
@@ -717,7 +727,7 @@ pub fn get_exe_dir() -> Result<String, String> {
 
 /// 获取应用数据目录路径
 /// - macOS: ~/Library/Application Support/MXU/
-/// - Windows/Linux: exe 所在目录
+/// - Windows 发布版使用当前用户的 MaaPetit-Offline 数据目录
 pub fn get_data_dir() -> Result<String, String> {
     let data_dir = get_app_data_dir()?;
     Ok(data_dir.to_string_lossy().to_string())

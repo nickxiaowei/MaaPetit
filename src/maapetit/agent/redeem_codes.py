@@ -16,6 +16,7 @@ from maapetit.agent.daily.clock import SERVER_TIMEZONE, server_now
 from maapetit.agent.file_io import read_json
 from maapetit.agent.fishing_stats import normalize_account_key
 from maapetit.paths import app_root
+from maapetit.agent.runtime_paths import data_directory
 
 
 RedeemSource = Literal["remote", "cache", "builtin"]
@@ -210,7 +211,7 @@ def parse_catalog_payload(payload: object) -> tuple[str, tuple[RedeemCodeEntry, 
 
 
 def redeem_cache_path(root: Path | None = None) -> Path:
-    base = Path(root) if root is not None else app_root()
+    base = Path(root) if root is not None else data_directory(app_root())
     return base / "config" / "redeem_codes_cache.json"
 
 

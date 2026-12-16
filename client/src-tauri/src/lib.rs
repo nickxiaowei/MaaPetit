@@ -197,6 +197,16 @@ pub fn run() {
             // 创建 AppConfigState：加载 interface.json 和配置文件
             let base = maapetit_storage::get_exe_directory()?;
             let data_dir = maapetit_storage::get_app_data_dir()?;
+            #[cfg(all(windows, not(debug_assertions)))]
+            maapetit_config::import_portable_config(&base, &data_dir, |source| {
+                use winsafe::{co::{DLGID, MB}, prelude::Handle, HWND};
+                let message = format!(
+                    "发现旧版配置：\n{}\n\n是否复制到当前用户的数据目录？\n请先退出旧版，并确认此目录可信。配置可能包含定时任务。\n旧文件会保留。选择“否”将使用新配置。",
+                    source.display()
+                );
+                HWND::NULL.MessageBox(&message, "MaaPetit · 导入旧设置",
+                    MB::YESNO | MB::ICONWARNING | MB::DEFBUTTON2).is_ok_and(|id| id == DLGID::YES)
+            })?;
             // Elevation launches before shutdown (UAC can fail). Tauri relaunches
             // after draining services, just before the old process exits.
             let timeout = if init_cli().wait_for_host {
@@ -250,6 +260,7 @@ pub fn run() {
             // 先注册共享状态，再启动依赖这些状态的后台任务，避免启动竞态
             app.manage(events.clone());
             app.manage(app_config.clone());
+            maapetit_app::qq::initialize();
             app.manage(std::sync::Mutex::new(None::<maapetit_web::ServerHandle>));
             // 启动、手动初始化和安装运行库后的重试共用加载状态。
             if let Err(error) = maa_state.library.load(None) {

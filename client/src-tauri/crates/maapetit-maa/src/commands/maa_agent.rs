@@ -785,7 +785,7 @@ async fn start_single_agent(
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         cmd.env("MAAPETIT_DATA_DIR", maapetit_storage::get_app_data_dir()?);
 
         #[cfg(windows)]

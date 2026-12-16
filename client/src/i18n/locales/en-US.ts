@@ -698,6 +698,24 @@ export default {
   },
 
   // Settings
+  qqPrivate: {
+    title: "QQ messages",
+    enable: "Allow Tencent QQ connections",
+    privacy: "Only QQ pairing, authorization and private messages are allowed. After pairing, the app sends run results, duration and counts. No game UID, screenshots or logs.",
+    bound: "Paired · Stored in the system credential vault",
+    unbound: "Not paired",
+    hint: "Scan with mobile QQ and add the bot as a friend. Turning off notifications keeps the pairing. Unpairing deletes the local credentials.",
+    bind: "Show pairing QR code",
+    scanned: "Confirm in mobile QQ",
+    wait: "Scan within 5 minutes",
+    cancel: "Cancel",
+    test: "Send test message",
+    unbind: "Unpair locally",
+    confirm: "Confirm and turn off",
+    interval: "Tree chopping and bridge fishing interval (1–1440 minutes)",
+    save: "Save interval",
+    fishing: "For coastal and pond fishing, enable periodic notifications and choose the interval in each task. When counts are unavailable, only elapsed time is reported.",
+  },
   settings: {
     title: 'Settings',
     autoSaveHint: 'All changes saved automatically',

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import cv2
 
+from maapetit.agent.tree_progress import report_tree_points
 from maapetit.agent.daily.clock import server_day_key
 from maapetit.agent.daily.exploration import (
     PICKUP_LABEL_PICK,
@@ -738,6 +739,7 @@ class Controller:
             if len(self.book.attempts) >= 3 and not any(a.hit for a in self.book.attempts[-3:]):
                 raise OrchardError("连续三棵未确认命中，请检查朝向、地形与可用体力")
             return measured
+        report_tree_points(len(self.book.confirmed))
         self.status(f"{tree.name} · 已确认到账")
         self.rt.log(f"{tree.name} 到账 {attempt.wood} 份，已确认 {len(self.book.confirmed)} 棵，本场木材 {self.book.total.total()} 份")
         return measured

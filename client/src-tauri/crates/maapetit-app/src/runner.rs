@@ -149,6 +149,8 @@ impl Runner {
                     .as_str(),
             );
             log::info!("Started {id} with {} tasks", group.ids().len());
+            #[cfg(feature = "qq")]
+            let mut progress = super::qq::Progress::new(&self.events);
             let mut stopping = None;
             let mut retry = tokio::time::Instant::now();
             let mut detached = false;
@@ -173,6 +175,8 @@ impl Runner {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     continue;
                 }
+                #[cfg(feature = "qq")]
+                progress.tick(id, &self.config, &self.maa, &self.events, run.started_at);
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
             // The group still owns the activity guard, so a successor cannot lose its agents.
@@ -190,9 +194,19 @@ impl Runner {
         }
         drop(result);
         let outcome = record.outcome.preference();
+        #[cfg(feature = "qq")]
+        let notice = super::qq::finished(&record);
         record.save(self.config.data()).await;
         log::info!("Finished {id}: {outcome}");
         maa::emit_state_changed(&self.events, id, "run-finished");
+        #[cfg(feature = "qq")]
+        if let Some(notice) = notice {
+            if exit {
+                let _ = tokio::time::timeout(Duration::from_secs(5), notice).await;
+            } else {
+                tokio::spawn(notice);
+            }
+        }
         if exit {
             self.events.emit(maa::CoreEvent::ExitAfterRun {
                 instance_id: id.to_owned(),
