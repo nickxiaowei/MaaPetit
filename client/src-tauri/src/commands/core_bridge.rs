@@ -939,3 +939,165 @@ pub fn reset_locked_config_secrets(
     maapetit_maa::emit_config_changed(&events, next, Some(change));
     Ok(next)
 }
+
+use maapetit_aggregator::{AggregatorCacheStatus, AggregatorFetchRequest, AggregatorFetchResponse, AggregatorState};
+use maapetit_notification::{ChannelDeliveryResult, NotificationConfig, QqBindPollResult, QqBindStartResult};
+// Aggregator
+// ============================================================================
+
+#[tauri::command]
+pub async fn aggregator_fetch(
+    state: State<'_, Arc<AggregatorState>>,
+    request: AggregatorFetchRequest,
+) -> Result<AggregatorFetchResponse, String> {
+    state
+        .fetch(request)
+        .await
+        .map_err(|error| serde_json::json!({"error": error}).to_string())
+}
+
+#[tauri::command]
+pub async fn aggregator_cache_status(
+    state: State<'_, Arc<AggregatorState>>,
+) -> Result<AggregatorCacheStatus, String> {
+    Ok(state.status().await)
+}
+
+#[tauri::command]
+pub async fn aggregator_clear_cache(
+    state: State<'_, Arc<AggregatorState>>,
+    endpoint: Option<String>,
+) -> Result<AggregatorCacheStatus, String> {
+    state.clear(endpoint).await.map_err(|error| error.message)
+}
+// Notifications
+// ============================================================================
+
+fn check_weixin(window: &tauri::WebviewWindow) -> Result<(), &'static str> {
+    require_weixin_access(window.label(), option_env!("VITE_CLAWBOT_LAB") != Some("1"))
+}
+
+fn require_weixin_access(label: &str, live: bool) -> Result<(), &'static str> {
+    if label != "main" || !live {
+        return Err("仅桌面主窗口可使用微信直连");
+    }
+    Ok(())
+}
+
+fn check_notification_window(
+    window: &tauri::WebviewWindow,
+    configs: &[NotificationConfig],
+) -> Result<(), &'static str> {
+    if window.label() != "main" || configs.iter().any(|c| !matches!(c.kind.as_str(), "clawbotLive" | "qqBot")) {
+        return Err("仅允许桌面 QQ 和微信通知");
+    }
+    if configs.iter().any(|c| c.kind == "clawbotLive") {
+        check_weixin(window)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn weixin_requires_main_window_and_rejects_lab() {
+    assert!(require_weixin_access("main", true).is_ok());
+    assert!(require_weixin_access("main", false).is_err());
+    assert!(require_weixin_access("overlay", true).is_err());
+}
+
+#[tauri::command]
+pub async fn wx_start(
+    window: tauri::WebviewWindow,
+    replace_id: Option<String>,
+) -> Result<Value, &'static str> {
+    check_weixin(&window)?;
+    maapetit_notification::weixin::start(replace_id).await
+}
+
+#[tauri::command]
+pub async fn wx_poll(
+    window: tauri::WebviewWindow,
+    id: String,
+    pin: Option<String>,
+) -> Result<Value, &'static str> {
+    check_weixin(&window)?;
+    maapetit_notification::weixin::poll(id, pin).await
+}
+
+#[tauri::command]
+pub async fn wx_confirm(window: tauri::WebviewWindow, id: String) -> Result<Value, &'static str> {
+    check_weixin(&window)?;
+    maapetit_notification::weixin::confirm(id).await
+}
+
+#[tauri::command]
+pub async fn wx_clear(window: tauri::WebviewWindow, id: String) -> Result<(), &'static str> {
+    check_weixin(&window)?;
+    maapetit_notification::weixin::clear(id).await
+}
+
+#[tauri::command]
+pub async fn wx_restore(window: tauri::WebviewWindow) -> Result<Value, &'static str> {
+    check_weixin(&window)?;
+    maapetit_notification::weixin::restore().await
+}
+
+#[tauri::command]
+pub async fn wx_set_automatic(
+    window: tauri::WebviewWindow,
+    id: String,
+    enabled: bool,
+) -> Result<(), &'static str> {
+    check_weixin(&window)?;
+    maapetit_notification::weixin::set_automatic(id, enabled).await
+}
+
+#[tauri::command]
+pub async fn wx_unlink(window: tauri::WebviewWindow) -> Result<(), &'static str> {
+    check_weixin(&window)?;
+    maapetit_notification::weixin::unlink().await
+}
+
+#[tauri::command]
+pub async fn send_external_notifications_v2(
+    window: tauri::WebviewWindow,
+    configs: Vec<NotificationConfig>,
+    title: String,
+    content: String,
+) -> Result<Vec<ChannelDeliveryResult>, &'static str> {
+    check_notification_window(&window, &configs)?;
+    Ok(maapetit_notification::send_external_notifications_v2(configs, title, content).await)
+}
+#[tauri::command]
+pub async fn test_external_notification_v2(
+    window: tauri::WebviewWindow,
+    config: NotificationConfig,
+    locale: Option<String>,
+) -> Result<ChannelDeliveryResult, &'static str> {
+    check_notification_window(&window, std::slice::from_ref(&config))?;
+    Ok(maapetit_notification::test_external_notification_v2(config, locale).await)
+}
+
+#[tauri::command]
+pub async fn qq_bind_start(window: tauri::WebviewWindow) -> Result<QqBindStartResult, String> {
+    check_notification_window(&window, &[])?;
+    maapetit_notification::qq_bind_start().await
+}
+
+#[tauri::command]
+pub async fn qq_bind_poll(window: tauri::WebviewWindow, session_id: String) -> Result<QqBindPollResult, String> {
+    check_notification_window(&window, &[])?;
+    maapetit_notification::desktop::protect(maapetit_notification::qq_bind_poll(session_id).await?)
+}
+
+
+#[tauri::command]
+pub fn qq_legacy(window: tauri::WebviewWindow) -> Result<Value,String> {
+    check_notification_window(&window, &[])?;
+    maapetit_notification::desktop::legacy()
+}
+
+#[tauri::command]
+pub fn qq_forget(window: tauri::WebviewWindow, key: String) -> Result<(),String> {
+    check_notification_window(&window, &[])?;
+    maapetit_notification::desktop::forget(&key)
+}

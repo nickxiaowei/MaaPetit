@@ -448,7 +448,7 @@ export default {
     "openSite": "開啟原站",
     "subscriptions": {
         "title": "購物提醒",
-        "hint": "提醒會在用戶端執行時檢查，並透過設定中啟用的 QQ 機器人或 Webhook 傳送。預設時間為明天 09:00。",
+        "hint": "提醒會在用戶端執行時檢查，並透過設定中啟用的 QQ 機器人或 微信 傳送。預設時間為明天 09:00。",
         "itemName": "物品名稱",
         "itemPlaceholder": "輸入或搜尋物品名稱",
         "remindAt": "提醒時間",
@@ -473,18 +473,18 @@ export default {
         "notificationNoListings": "目前沒有找到在售紀錄。",
         "notificationNoStarCodes": "找到在售紀錄，但沒有可用的星空碼。",
         "notificationStarCodes": "星空碼",
-        "notificationSetupNotice": "請在通知設定中啟用外部通知，並設定 QQ 機器人或 Webhook，提醒才會傳送。",
+        "notificationSetupNotice": "請在通知設定中啟用外部通知，並設定 QQ 機器人或 微信，提醒才會傳送。",
         "openNotificationSettings": "前往通知設定"
     },
     "priceSubscriptions": {
         "tabTitle": "菜價訂閱",
         "title": "最高菜價提醒",
-        "description": "當訂閱作物或全品類在目前菜價時段出現新高時，透過已設定的 QQ 機器人或 Webhook 通知。",
+        "description": "當訂閱作物或全品類在目前菜價時段出現新高時，透過已設定的 QQ 機器人或 微信 通知。",
         "cropLabel": "選擇作物",
         "addCrop": "訂閱此作物最高價",
         "addAll": "訂閱全品類最高價",
         "refreshHint": "菜價資料通常在 12:00 和 20:00 更新；用戶端執行且通知管道可用時會定期檢查。",
-        "notificationSetupHint": "請先在通知設定中啟用 QQ 機器人或 Webhook，才能收到菜價提醒。",
+        "notificationSetupHint": "請先在通知設定中啟用 QQ 機器人或 微信，才能收到菜價提醒。",
         "openNotificationSettings": "前往通知設定",
         "allCrops": "全品類",
         "cropScope": "目前菜價時段內此作物出現新高時提醒",
@@ -779,6 +779,13 @@ export default {
 
   // 設定
   qqPrivate: {
+    treeProgress: "砍樹定時進度",
+    bridgeProgress: "橋上釣魚定時進度",
+    progressMinutes: "以上兩項間隔（分鐘）",
+    communityHint: "唯讀查詢 xbgd.sanha2333.cn。會傳送搜尋及訂閱查詢，不發佈個人資料。",
+    communityOff: "聚合站已關閉，請至設定 → 一般開啟。",
+    legacyError: "無法讀取 QQ 綁定，請檢查系統憑證。",
+    forgetError: "舊 QQ 憑證未能清除。",
     title: "QQ 私訊通知",
     enable: "允許連線至騰訊 QQ",
     privacy: "僅連線至 QQ 的綁定、授權與私訊服務。綁定後會傳送任務結果、耗時和數量，不傳送遊戲 UID、截圖或記錄。",

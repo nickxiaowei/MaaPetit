@@ -1,3 +1,4 @@
+import { isTauri } from '@/utils/paths';
 import { useState, useCallback, useRef, useEffect, Suspense, lazy, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -37,6 +38,7 @@ import {
   History,
   Share2,
   FileText,
+  Store,
   BarChart3,
 } from 'lucide-react';
 import { useAppStore } from '@/stores/appStore';
@@ -600,6 +602,10 @@ export function TabBar() {
         </button>
       </div>
 
+      {isTauri() && <button type="button" onClick={() => setCurrentPage('aggregator')} aria-pressed={currentPage === 'aggregator'}
+        className={clsx('shrink-0 h-full flex items-center gap-2 px-3 border-x border-border border-b-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-[-3px]', currentPage === 'aggregator' ? 'bg-bg-primary text-accent border-b-accent' : 'bg-bg-tertiary text-text-secondary border-b-transparent hover:bg-bg-hover')}>
+        <Store className="w-4 h-4" aria-hidden="true" />{t('aggregator.tabTitle')}
+      </button>}
       {/* 工具按钮 */}
       <div className="flex shrink-0 items-center gap-1.5 px-3">
         {/* 功能入口平时在右侧面板；面板收起时显示为图标 */}

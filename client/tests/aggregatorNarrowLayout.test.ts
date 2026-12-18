@@ -107,7 +107,7 @@ beforeEach(() => {
 });
 
 describe('Issue #535 narrow-screen aggregator card density and hierarchy', () => {
-  it('uses container-query grid breakpoints, compact shop favorite/owner buttons, and hides empty mobile placeholders', () => {
+  it('uses container-query grid breakpoints, compact shop local favorites without owner actions, and hides empty mobile placeholders', () => {
     fixture.channel = 'shop';
     fixture.owners = { 'shop-1': 'tok-shop-1' };
     fixture.response = makeResponse('shop_items', [
@@ -154,7 +154,7 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
     expect(html).toContain('aggregator.price');
     expect(html).toContain('1280');
     expect(html).toContain('aggregator.addFavorite');
-    expect(html).toContain('aggregator.closePost');
+    expect(html).not.toContain('aggregator.closePost');
     expect(html).toContain('!px-2 sm:!px-2.5 !py-1 !min-h-8 text-xs whitespace-nowrap');
     expect(html).toContain('line-clamp-2 lg:line-clamp-3');
     expect(html).toContain('<time');
@@ -176,7 +176,7 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
     expect(html).toContain('!px-2 sm:!px-2.5 !py-1 !min-h-8 text-xs whitespace-nowrap');
   });
 
-  it('keeps multi-button consignment and wanted cards wrapped cleanly with header status badges', () => {
+  it('keeps public consignment and wanted cards read-only', () => {
     fixture.channel = 'consignment';
     fixture.owners = { 'cons-own': 'tok-1' };
     fixture.response = makeResponse('consignment_items', [
@@ -204,9 +204,9 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
 
     const consHtml = renderToStaticMarkup(createElement(AggregatorPage));
     expect(consHtml).toContain('data-aggregator-card="consignment"');
-    expect(consHtml).toContain('aggregator.mine');
-    expect(consHtml).toContain('aggregator.soldOut');
-    expect(consHtml).toContain('common.delete');
+    expect(consHtml).not.toContain('aggregator.mine');
+    expect(consHtml).not.toContain('aggregator.soldOut');
+    expect(consHtml).not.toContain('common.delete');
     expect(consHtml).toContain('aggregator.hide');
     // Closed card surfaces status pill in header cleanly without duplicating completed text inline
     expect(consHtml.match(/aggregator\.completed/g)).toHaveLength(1);
@@ -235,9 +235,9 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
 
     const wantedHtml = renderToStaticMarkup(createElement(AggregatorPage));
     expect(wantedHtml).toContain('data-aggregator-card="wanted"');
-    expect(wantedHtml).toContain('aggregator.viewHelpers');
-    expect(wantedHtml).toContain('aggregator.offered');
-    expect(wantedHtml).toContain('aggregator.withdraw');
+    expect(wantedHtml).not.toContain('aggregator.viewHelpers');
+    expect(wantedHtml).not.toContain('aggregator.offered');
+    expect(wantedHtml).not.toContain('aggregator.withdraw');
   });
 
   it('omits empty footer action divider on closed featured_flower cards', () => {
@@ -291,7 +291,7 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
     expect(cardHtml).toContain('data-aggregator-card="vegetable_price"');
     expect(cardHtml).toContain('data-vegetable-record="veg-1"');
     expect(cardHtml).toContain('data-vegetable-record="veg-2"');
-    expect(cardHtml).toContain('aggregator.reportRiskAction');
+    expect(cardHtml).not.toContain('aggregator.reportRiskAction');
 
     // Mobile (<768px) list view renders stacked rows without table overflow
     fixture.view = 'list';
@@ -334,8 +334,9 @@ describe('Issue #535 narrow-screen aggregator card density and hierarchy', () =>
     // 不再各用 hidden lg:inline（display:none 会连读屏名称一起移除）。
     // t 在测试里直接返回 key，因此渲染产物中的标签文本就是 i18n key。
     expect(desktopHtml).toContain('mp-btn mp-btn-sm mp-header-action"');
-    expect(desktopHtml).toContain('mp-header-action-label">aggregator.identityTitle');
-    expect(desktopHtml).toContain('mp-header-action-label">aggregator.myPosts.title');
+    expect(desktopHtml).toContain('mp-header-action-label">aggregator.refresh');
+    expect(desktopHtml).not.toContain('mp-header-action-label">aggregator.identityTitle');
+    expect(desktopHtml).not.toContain('mp-header-action-label">aggregator.myPosts.title');
     expect(desktopHtml).not.toContain('hidden lg:inline">aggregator.identityTitle');
     expect(desktopHtml).not.toContain('hidden lg:inline">aggregator.myPosts.title');
   });

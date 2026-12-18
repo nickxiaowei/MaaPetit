@@ -1,5 +1,6 @@
 //! Headless execution of saved instances without a browser or a WebView.
 use super::{
+    delivery::{FishingMode, Summary},
     history::{Outcome, Run, Trigger},
     options::items,
     prepare::Saved,
@@ -27,7 +28,79 @@ fn start_error(id: &str, stop: &maa::StopSignal, error: String) -> Outcome {
     Outcome::Rejected
 }
 
+struct ProgressTimer {
+    task: Box<str>,
+    native_id: Option<i64>,
+    mode: FishingMode,
+    interval: Duration,
+    started: i64,
+    next: tokio::time::Instant,
+}
+
+impl ProgressTimer {
+    fn tick(
+        timer: &mut Option<Self>,
+        task: &str,
+        native_id: Option<i64>,
+        mode: FishingMode,
+        interval: Duration,
+    ) -> Option<(FishingMode, i64)> {
+        let now = tokio::time::Instant::now();
+        if let Some(active) = timer {
+            if active.task.as_ref() == task
+                && active.native_id == native_id
+                && active.mode == mode
+                && active.interval == interval
+            {
+                if now < active.next {
+                    return None;
+                }
+                active.next = now + interval;
+                return Some((mode, active.started));
+            }
+        }
+        *timer = Some(Self {
+            task: task.into(),
+            native_id,
+            mode,
+            interval,
+            started: chrono::Utc::now().timestamp_millis(),
+            next: now + interval,
+        });
+        None
+    }
+}
+
 impl Runner {
+    /// Resolve the running selected task only when the user has enabled progress reports.
+    fn fishing_interval(
+        &self,
+        id: &str,
+        timer: &mut Option<ProgressTimer>,
+        group: &maa::TaskGroup,
+    ) -> Option<(FishingMode, i64, Option<i64>)> {
+        let previous = timer.take();
+        let snapshot = self.config.snapshot();
+        let data = &snapshot.value;
+        if data["settings"]["externalNotification"]["delivery"]["enable"] != true {
+            return None;
+        }
+        let instance = items(&data["instances"]).iter().find(|v| v["id"] == id)?;
+        let state = maa::get_instance_state(&self.maa, id).ok()?;
+        let (key, mode, interval) = items(&instance["tasks"]).iter().find_map(|task| {
+            let key = task["id"].as_str()?;
+            if state.task_run_state.statuses.get(key)?.as_str() != "running" {
+                return None;
+            }
+            let (mode, interval) = FishingMode::interval(task)?;
+            Some((key, mode, interval))
+        })?;
+        *timer = previous;
+        let native_id = group.running_task_id(key);
+        ProgressTimer::tick(timer, key, native_id, mode, interval)
+            .map(|(mode, start)| (mode, start, native_id))
+    }
+
     async fn launch(&self, id: &str, permit: maa::Reservation) -> Result<maa::TaskGroup, String> {
         let snapshot = self.config.snapshot();
         let saved = Saved::resolve(&self.config, &snapshot, id)?;
@@ -85,7 +158,10 @@ impl Runner {
             loop {
                 permit.check()?;
                 let state = maa::get_instance_state(&self.maa, id)?;
-                if state.connected && state.resource_loaded && maa::matches_resource(&self.maa, id, &paths)? {
+                if state.connected
+                    && state.resource_loaded
+                    && maa::matches_resource(&self.maa, id, &paths)?
+                {
                     return Ok::<(), String>(());
                 }
                 tokio::time::sleep(Duration::from_millis(150)).await;
@@ -112,7 +188,7 @@ impl Runner {
         let run = Run::new(&id, trigger);
         let admission = maa::Reservation::acquire(&self.maa, &id, run.active(policy), &self.events);
         self.maa.runs.spawn(async move {
-            let _fishing = maapetit_account::track_fishing_run(run.id());
+            let fishing = maapetit_account::track_fishing_run(run.id());
             let result = match admission {
                 Ok(permit) => {
                     let stop = permit.signal().clone();
@@ -137,12 +213,18 @@ impl Runner {
                     Err(Outcome::Rejected)
                 }
             };
-            runner.report(&id, run, result).await;
+            runner.report(&id, run, result, fishing).await;
         })
     }
 
     /// Observe a group independently of the HTTP connection that submitted it.
-    async fn report(&self, id: &str, run: Run, mut result: Result<maa::TaskGroup, Outcome>) {
+    async fn report(
+        &self,
+        id: &str,
+        run: Run,
+        mut result: Result<maa::TaskGroup, Outcome>,
+        fishing: maapetit_account::FishingRun,
+    ) {
         if let Ok(group) = &mut result {
             #[cfg(windows)]
             group.hold_power(
@@ -150,8 +232,9 @@ impl Runner {
                     .as_str(),
             );
             log::info!("Started {id} with {} tasks", group.ids().len());
-            #[cfg(feature = "qq")]
-            let mut progress = super::qq::Progress::new(&self.events);
+            let mut progress = crate::progress::Progress::new(&self.events);
+            let mut timer = None;
+            let mut sending = tokio::task::JoinSet::new();
             let mut stopping = None;
             let mut retry = tokio::time::Instant::now();
             let mut detached = false;
@@ -176,8 +259,15 @@ impl Runner {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     continue;
                 }
-                #[cfg(feature = "qq")]
-                progress.tick(id, &self.config, &self.maa, &self.events, run.id(), group);
+                progress.tick(id, &self.config, &self.maa, &self.events, &run, group);
+                if let Some((mode, start, task)) = self.fishing_interval(id, &mut timer, group) {
+                    while sending.try_join_next().is_some() {}
+                    if sending.is_empty() {
+                        let summary = Summary::progress(mode, start, &run, task);
+                        let config = Arc::clone(&self.config);
+                        sending.spawn(async move { summary.send(&config).await });
+                    }
+                }
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
             // The group still owns the activity guard, so a successor cannot lose its agents.
@@ -193,25 +283,23 @@ impl Runner {
             // Close admission while we still own the run, before a successor can start.
             self.maa.runs.close();
         }
+        let mut summary = Summary::from(&record);
+        if let Ok(group) = &result {
+            summary.final_fishing(&record, group);
+        }
+        drop(fishing);
         drop(result);
         let outcome = record.outcome.preference();
-        #[cfg(feature = "qq")]
-        let notice = super::qq::finished(&record);
         record.save(self.config.data()).await;
         log::info!("Finished {id}: {outcome}");
         maa::emit_state_changed(&self.events, id, "run-finished");
-        #[cfg(feature = "qq")]
-        if let Some(notice) = notice {
-            if exit {
-                let _ = tokio::time::timeout(Duration::from_secs(5), notice).await;
-            } else {
-                tokio::spawn(notice);
-            }
-        }
         if exit {
+            let _ = tokio::time::timeout(Duration::from_secs(5),summary.send(&self.config)).await;
             self.events.emit(maa::CoreEvent::ExitAfterRun {
                 instance_id: id.to_owned(),
             });
+        } else if !self.maa.runs.is_closed() {
+            summary.send(&self.config).await;
         }
     }
 }
@@ -254,6 +342,8 @@ pub async fn unattended(
         maa,
         events,
     };
+    let mut catches = runner.events.agent_events();
+    let notifications = super::delivery::catch_alerts(&config, &mut catches);
     let runner = Arc::new(runner);
     let startup = startup.map(|id| runner.dispatch(id, Trigger::Startup, None));
     // Admission is synchronous. Every claimed slot gets a tracked worker, even
@@ -266,6 +356,13 @@ pub async fn unattended(
             }
         });
     });
+    let clock = async {
+        tokio::select! {
+            biased;
+            () = clock => (),
+            () = notifications => (),
+        }
+    };
     tokio::pin!(clock);
     if let Some(work) = startup {
         tokio::select! {
@@ -314,7 +411,6 @@ pub async fn begin_manual_until<F: std::future::Future<Output = ()> + Send + 'st
     let (ready, started) = tokio::sync::oneshot::channel();
     maa.runs.spawn(async move {
         let run = Run::new(&id, Trigger::Manual);
-        let _fishing = maapetit_account::track_fishing_run(run.id());
         let active = run.active(None);
         let run_id = active.id.clone();
         let reservation = maa::Reservation::acquire(&runner.maa, &id, active, &runner.events)
@@ -348,6 +444,7 @@ pub async fn begin_manual_until<F: std::future::Future<Output = ()> + Send + 'st
                 },
             }
         };
+        let fishing = maapetit_account::track_fishing_run(run.id());
         let result = match prepared {
             Some(prepared) => {
                 let result =
@@ -365,7 +462,7 @@ pub async fn begin_manual_until<F: std::future::Future<Output = ()> + Send + 'st
                 Err(start_error(&id, &stop, "Preparation interrupted".into()))
             }
         };
-        runner.report(&id, run, result).await;
+        runner.report(&id, run, result, fishing).await;
     });
     started.await.map_err(|_| "启动准备中断".to_string())?
 }

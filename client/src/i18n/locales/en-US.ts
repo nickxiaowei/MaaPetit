@@ -448,7 +448,7 @@ export default {
     "openSite": "Open original site",
     "subscriptions": {
         "title": "Shopping reminders",
-        "hint": "Reminders are checked while the client is running and sent through enabled QQ bot or webhook channels. The default is tomorrow at 09:00.",
+        "hint": "Reminders are checked while the client is running and sent through enabled QQ bot or WeChat channels. The default is tomorrow at 09:00.",
         "itemName": "Item name",
         "itemPlaceholder": "Enter or search for an item",
         "remindAt": "Reminder time",
@@ -473,18 +473,18 @@ export default {
         "notificationNoListings": "No listings are currently available.",
         "notificationNoStarCodes": "Listings were found, but no star codes are available.",
         "notificationStarCodes": "Star codes",
-        "notificationSetupNotice": "Enable external notifications and configure a QQ bot or webhook in Notification Settings to receive reminders.",
+        "notificationSetupNotice": "Enable external notifications and configure a QQ bot or WeChat in Notification Settings to receive reminders.",
         "openNotificationSettings": "Open Notification Settings"
     },
     "priceSubscriptions": {
         "tabTitle": "Price alerts",
         "title": "Highest price alerts",
-        "description": "Get notified through a configured QQ bot or webhook when a subscribed crop or the overall market reaches a new high in the current price window.",
+        "description": "Get notified through a configured QQ bot or WeChat when a subscribed crop or the overall market reaches a new high in the current price window.",
         "cropLabel": "Choose a crop",
         "addCrop": "Alert on this crop's high",
         "addAll": "Alert on the overall high",
         "refreshHint": "Price data usually refreshes at 12:00 and 20:00. The client checks periodically while running and a notification channel is available.",
-        "notificationSetupHint": "Enable a QQ bot or webhook in Notification Settings to receive price alerts.",
+        "notificationSetupHint": "Enable a QQ bot or WeChat in Notification Settings to receive price alerts.",
         "openNotificationSettings": "Open Notification Settings",
         "allCrops": "Overall market",
         "cropScope": "Notify when this crop reaches a new high in the current price window",
@@ -779,6 +779,13 @@ export default {
 
   // Settings
   qqPrivate: {
+    treeProgress: "Tree chopping progress",
+    bridgeProgress: "Bridge fishing progress",
+    progressMinutes: "Interval for both (minutes)",
+    communityHint: "Read-only access to xbgd.sanha2333.cn. Searches and subscription queries are sent to the site. No personal listings are published.",
+    communityOff: "Community access is off. Enable it in Settings → General.",
+    legacyError: "Cannot read your existing QQ binding. Check the system credential store.",
+    forgetError: "Could not clear the previous QQ credential.",
     title: "QQ messages",
     enable: "Allow Tencent QQ connections",
     privacy: "Only QQ pairing, authorization and private messages are allowed. After pairing, the app sends run results, duration and counts. No game UID, screenshots or logs.",

@@ -52,6 +52,18 @@ pub struct AgentEventPayload {
     pub data: RadiantCatchData,
 }
 
+impl AgentEventPayload {
+    /// (radiant, new entry). A double badge is one event and one delivery.
+    pub fn catch_flags(&self) -> Option<(bool, bool)> {
+        match (self.data.mode.as_str(), self.kind.as_str()) {
+            ("coastal" | "inland_lake", "fishing.radiant_catch") => Some((true, false)),
+            ("inland_lake", "fishing.new_catch") => Some((false, true)),
+            ("inland_lake", "fishing.radiant_new_catch") => Some((true, true)),
+            _ => None,
+        }
+    }
+}
+
 
 
 /// 通过 WebSocket 推送给浏览器客户端的事件线格式。

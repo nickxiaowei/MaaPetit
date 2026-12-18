@@ -259,53 +259,6 @@ fn merge_options(
     Ok(())
 }
 
-/// Channels are replaced as units. Never attach stored headers or body to a new endpoint.
-fn notifications(previous_settings: &Value, incoming: &Value) -> Result<Value, CommitError> {
-    let mut channels = Vec::new();
-    for item in unique(&incoming["configs"])? {
-        let old = previous(&previous_settings["configs"], item);
-        let (fields, secret) = match item["type"].as_str() {
-            Some("customWebhook") => (&["url", "headers", "body"][..], "url"),
-            Some("qqBot") => (
-                &["appId", "appSecret", "userOpenid", "format"][..],
-                "appSecret",
-            ),
-            _ => return Err(Invalid("未知通知渠道")),
-        };
-        let mut channel = select(item, &["id", "type"]);
-        if !item[secret].as_str().is_some_and(|v| !v.is_empty()) && old["type"] == item["type"] {
-            channel = old;
-            // Redacted fields round-trip as empty strings. Only explicit replacements edit them.
-            for &key in fields {
-                if item[key].as_str().is_some_and(|s| !s.is_empty()) {
-                    channel[key] = item[key].clone();
-                }
-            }
-        } else {
-            replace(&mut channel, item, fields);
-        }
-        if let Some(enabled) = item.get("enabled") {
-            if !enabled.is_boolean() {
-                return Err(Invalid("无效的通知渠道开关"));
-            }
-            channel["enabled"] = enabled.clone();
-        }
-        channels.push(channel);
-    }
-    Ok(json!({"delivery":select(&incoming["delivery"],DELIVERY),"configs":channels}))
-}
-
-/// No free-form payloads, URLs, identifiers or secrets in the browser snapshot.
-const DELIVERY: &[&str] = &[
-    "enable",
-    "sendWhenComplete",
-    "sendWhenError",
-    "sendWhenStopped",
-    "sendOnRadiantCatch",
-    "detailLevel",
-    "includeFishingStats",
-];
-
 impl AppConfigState {
     /// Project a versioned browser view, excluding credentials even after failed migration.
     pub fn web_config(&self) -> Value {
@@ -345,15 +298,6 @@ impl AppConfigState {
         view["version"] = data["version"].clone();
         view["settings"] = select(&data["settings"], SETTINGS);
         replace(&mut view["settings"], &data["settings"], DISPLAY);
-        let notify = &data["settings"]["externalNotification"];
-        if let Some(channels) = notify["configs"].as_array() {
-            let visible: Vec<_> = channels
-                .iter()
-                .map(|v| select(v, &["id", "type", "enabled", "format"]))
-                .collect();
-            view["settings"]["externalNotification"] =
-                json!({"delivery":select(&notify["delivery"],DELIVERY),"configs":visible});
-        }
         let mirror = &data["settings"]["mirrorChyan"];
         if mirror.is_object() {
             let mut public = select(mirror, UPDATE);
@@ -431,11 +375,6 @@ impl AppConfigState {
         let mut config = (*snapshot.value).clone();
         replace(&mut config, incoming, ROOT);
         replace(&mut config["settings"], &incoming["settings"], SETTINGS);
-        let notify = &incoming["settings"]["externalNotification"];
-        if notify.is_object() {
-            config["settings"]["externalNotification"] =
-                notifications(&config["settings"]["externalNotification"], notify)?;
-        }
         let mirror = &incoming["settings"]["mirrorChyan"];
         if mirror.is_object() {
             replace(&mut config["settings"]["mirrorChyan"], mirror, UPDATE);
@@ -689,38 +628,13 @@ mod tests {
     }
 
     #[test]
-    fn disabled_channels_round_trip_and_can_be_edited_without_reentering_secrets() {
+    fn desktop_channels_are_not_managed_from_a_browser() {
         let root = temp_dir().join(format!("maapetit-channels-{}", process_id()));
         let store = AppConfigState::open(&root, &root);
         let saved = json!({"configs":[{"id":"a","type":"customWebhook","enabled":false,
             "url":"original","headers":"private","body":"old"}]});
         let view = store.project_config(&json!({"settings":{"externalNotification":saved}}));
-        let mut edit = view["settings"]["externalNotification"].clone();
-        assert_eq!(
-            edit["configs"][0],
-            json!({"id":"a","type":"customWebhook","enabled":false})
-        );
-        edit["configs"][0]["enabled"] = json!(true);
-        edit["configs"][0]["body"] = json!("new");
-        edit["configs"][0]["headers"] = json!("");
-        let result = notifications(&saved, &edit).unwrap();
-        assert_eq!(
-            result["configs"][0],
-            json!({"id":"a","type":"customWebhook","enabled":true,
-            "url":"original","headers":"private","body":"new"})
-        );
-    }
-
-    #[test]
-    fn hidden_headers_survive_reload_but_never_move_to_a_new_destination() {
-        let saved = json!({"configs":[{"id":"a","type":"customWebhook","url":"original","headers":"private"}]});
-        let mut browser = json!({"configs":[{"id":"a","type":"customWebhook","url":""}]});
-        assert_eq!(
-            notifications(&saved, &browser).unwrap()["configs"][0]["headers"],
-            "private"
-        );
-        browser["configs"][0]["url"] = json!("replacement");
-        assert!(notifications(&saved, &browser).unwrap()["configs"][0]["headers"].is_null());
+        assert!(view["settings"].get("externalNotification").is_none());
     }
 
     #[test]

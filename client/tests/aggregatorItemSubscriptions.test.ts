@@ -211,7 +211,7 @@ describe('aggregator item subscriptions', () => {
       ],
     } as const;
 
-    expect(getConfiguredExternalNotificationConfigs(settings).map(({ id }) => id)).toEqual(['ready-hook', 'ready-bot']);
+    expect(getConfiguredExternalNotificationConfigs(settings).map(({ id }) => id)).toEqual(['ready-bot']);
     expect(getConfiguredExternalNotificationConfigs({ ...settings, delivery: { ...settings.delivery, enable: false } })).toEqual([]);
   });
 

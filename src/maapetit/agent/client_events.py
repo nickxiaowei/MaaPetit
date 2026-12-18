@@ -34,12 +34,29 @@ def emit_client_event(kind: str, data: dict[str, Any]) -> None:
 
 def emit_radiant_catch(*, fish_name: str | None, cast_index: int | None) -> None:
     """Notify the client that coastal fishing caught a confirmed radiant fish."""
+    _emit_catch("fishing.radiant_catch", "coastal", fish_name, cast_index)
+
+
+def emit_pond_catch(*, fish_name: str | None, cast_index: int, is_radiant: bool, is_new: bool) -> None:
+    """Send one event per settled catch, even when both badges apply."""
+    if is_radiant and is_new:
+        kind = "fishing.radiant_new_catch"
+    elif is_radiant:
+        kind = "fishing.radiant_catch"
+    elif is_new:
+        kind = "fishing.new_catch"
+    else:
+        return
+    _emit_catch(kind, "inland_lake", fish_name, cast_index)
+
+
+def _emit_catch(kind: str, mode: str, fish_name: str | None, cast_index: int | None) -> None:
     normalized_name = " ".join(str(fish_name or "").split())[:40] or None
     normalized_cast = max(0, int(cast_index)) if cast_index is not None else None
     emit_client_event(
-        "fishing.radiant_catch",
+        kind,
         {
-            "mode": "coastal",
+            "mode": mode,
             "fish_name": normalized_name,
             "cast_index": normalized_cast,
         },

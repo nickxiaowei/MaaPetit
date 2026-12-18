@@ -135,15 +135,26 @@ export function filterAggregatorWindowItems(endpoint: AggregatorEndpoint, data: 
   if (pagination.limit > 0) pagination.totalPages = Math.ceil(pagination.total / pagination.limit);
   return { ...record, items, pagination };
 }
-// The offline desktop never contacts community services.
-export async function aggregatorFetch<T = unknown>(_request: AggregatorFetchRequest): Promise<AggregatorFetchResponse<T>> {
-  throw new Error('Offline');
+const accessKey = 'offline-public-aggregator';
+export function aggregatorEnabled() {
+  return isTauri() && localStorage.getItem(accessKey) !== 'off';
+}
+export function setAggregatorEnabled(enabled: boolean) {
+  localStorage.setItem(accessKey, enabled ? 'on' : 'off');
+}
+export async function aggregatorFetch<T = unknown>(request: AggregatorFetchRequest): Promise<AggregatorFetchResponse<T>> {
+  if (!aggregatorEnabled()) throw new Error('Offline');
+  if (request.endpoint === 'my_posts' || request.endpoint === 'wanted_offers'
+      || request.ownerToken != null || request.ownerTokens != null) throw new Error('Public queries only');
+  return invoke('aggregator_fetch', { request });
 }
 export async function aggregatorCacheStatus(): Promise<AggregatorCacheStatus> {
-  throw new Error('Offline');
+  if (!aggregatorEnabled()) throw new Error('Offline');
+  return invoke('aggregator_cache_status');
 }
-export async function aggregatorClearCache(_endpoint?: AggregatorEndpoint): Promise<AggregatorCacheStatus> {
-  throw new Error('Offline');
+export async function aggregatorClearCache(endpoint?: AggregatorEndpoint): Promise<AggregatorCacheStatus> {
+  if (!aggregatorEnabled()) throw new Error('Offline');
+  return invoke('aggregator_clear_cache', { endpoint: endpoint ?? null });
 }
 export async function aggregatorMutate<T = unknown>(_request: AggregatorMutateRequest): Promise<AggregatorMutateResponse<T>> {
   throw new Error('Offline');

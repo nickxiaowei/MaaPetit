@@ -1,3 +1,4 @@
+import { isChannelConfigured } from '@/notifications/channel';
 import type {
   AppSettings,
   ExternalNotificationConfig,
@@ -82,13 +83,7 @@ export function getConfiguredExternalNotificationConfigs(
   settings: ExternalNotificationSettings,
 ): ExternalNotificationConfig[] {
   if (!settings.delivery.enable) return [];
-  return settings.configs.filter((config) => {
-    if (config.enabled === false) return false;
-    if (config.type === 'qqBot') {
-      return Boolean(config.appId.trim() && config.appSecret.trim() && config.userOpenid.trim());
-    }
-    return Boolean(config.url.trim());
-  });
+  return settings.configs.filter(config => config.type === 'qqBot' && config.enabled !== false && isChannelConfigured(config));
 }
 
 function normalizeSettings(
@@ -136,11 +131,17 @@ function normalizeSettings(
     : [];
   return {
     delivery: {
+      legacyImported: raw.delivery?.legacyImported === true,
+      treeProgress: raw.delivery?.treeProgress === true,
+      bridgeProgress: raw.delivery?.bridgeProgress === true,
+      progressMinutes: Math.max(1, Math.min(1440, Math.round(Number(raw.delivery?.progressMinutes) || 30))),
       enable: configs.length === 0 && raw.configs?.length ? false : raw.delivery?.enable ?? false,
       sendWhenComplete: raw.delivery?.sendWhenComplete ?? true,
       sendWhenError: raw.delivery?.sendWhenError ?? true,
       sendWhenStopped: raw.delivery?.sendWhenStopped === true,
       sendOnRadiantCatch: raw.delivery?.sendOnRadiantCatch !== false,
+      // Respect the old opt-out until the user chooses separate preferences.
+      sendOnNewPondFish: raw.delivery?.sendOnNewPondFish ?? (raw.delivery?.sendOnRadiantCatch !== false),
       detailLevel: raw.delivery?.detailLevel === 'compact' ? 'compact' : 'detailed',
       includeFishingStats: raw.delivery?.includeFishingStats !== false,
     },

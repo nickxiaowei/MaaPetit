@@ -14,11 +14,15 @@ Follow these steps to extract the portable package, verify display and permissio
 
 ## Download & Extraction
 
-### Optional QQ messages in the offline build
+### Public listings and personal notifications
 
-Open **Settings → QQ messages** on the desktop, enable the channel, scan the QR code in mobile QQ, add the bot as a friend and send a test message. The app reports completion, startup failures, execution failures and stops. Tree chopping and bridge fishing share an interval here. Enable and configure coastal and pond reports separately in each task.
+Public listings are enabled by default on desktop. Turn them off in Settings → General. Searches and subscription checks send query terms to `xbgd.sanha2333.cn`. They do not publish shop scans or your game UID. Star-code visits require a click.
 
-The channel is off by default. When enabled it connects directly to `q.qq.com`, `bots.qq.com` and `api.sgroup.qq.com` for pairing, authorization and private messages. Reports contain fixed status text, durations and counts only. No screenshots, logs or game UID are sent. Turning it off preserves the pairing. Unpairing removes local binding data from the system credential vault and leaves QQ contacts intact. Delivery may fail offline or during a crash. Failed reports are not queued.
+In Settings → Notifications, add a QQ bot or WeChat ClawBot. The same Windows user keeps the existing QQ binding and switch. Scan to pair, add the QQ bot as a friend or send the verification code to the WeChat bot. Scanning may affect existing WeChat connections. Verify the recipient with a test message and choose automatic delivery and individual channels.
+
+In Settings → Notifications, Special catch alerts covers radiant catches on coastal patrol and in ponds. New pond fish entries uses the in-game discovery dialog. Both work without progress timers or screenshots. A radiant discovery sends one message per enabled channel, even if the fish name is unknown. A previous opt-out of special alerts initially disables both switches.
+
+Completion, failure, stops, tree chopping and bridge fishing have separate switches. Tree and bridge progress share an interval. Configure coastal and pond intervals in the task. Tree progress counts processed points. Tencent carries the messages, including elapsed time, catch statistics, fish names and subscribed listings with public star codes. Disabling automatic delivery preserves bindings. Credentials stay in the OS vault. Remove the channel locally and revoke platform access separately.
 
 > For the offline Windows build, extract the archive and run `MaaPetit.exe`. Settings live in `%LOCALAPPDATA%\MaaPetit-Offline\config`. The same Windows user can extract future versions to new folders. The online download and update instructions below apply only to upstream builds.
 >

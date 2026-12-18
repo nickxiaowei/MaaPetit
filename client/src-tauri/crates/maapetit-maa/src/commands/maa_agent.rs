@@ -121,12 +121,6 @@ fn parse_agent_event_line(line: &str) -> Result<Option<AgentEventPayload>, Strin
     if raw.v != 1 {
         return Err(format!("unsupported client event version: {}", raw.v));
     }
-    if raw.kind != "fishing.radiant_catch" {
-        return Err(format!("unsupported client event kind: {}", raw.kind));
-    }
-    if raw.data.mode != "coastal" {
-        return Err(format!("unsupported radiant-catch mode: {}", raw.data.mode));
-    }
     if raw.event_id.is_empty()
         || raw.event_id.len() > 64
         || !raw
@@ -148,14 +142,18 @@ fn parse_agent_event_line(line: &str) -> Result<Option<AgentEventPayload>, Strin
         return Err("client event fish name is too long".to_string());
     }
 
-    Ok(Some(AgentEventPayload {
+    let event = AgentEventPayload {
         v: raw.v,
         event_id: raw.event_id,
         kind: raw.kind,
         occurred_at: raw.occurred_at,
         instance_id: String::new(),
         data: raw.data,
-    }))
+    };
+    if event.catch_flags().is_none() {
+        return Err("unsupported fishing event or mode".into());
+    }
+    Ok(Some(event))
 }
 
 /// One bounded queue per agent. Closing both pipes drains the last batch.
@@ -1363,6 +1361,18 @@ mod agent_runtime_tests {
         drop(tx);
         assert_eq!(batch(&rx, Duration::from_secs(1)), Some(("mixed", "first\nlast".into())));
         assert!(batch(&rx, Duration::ZERO).is_none());
+    }
+
+    #[test]
+    fn accepts_pond_badges_only_for_supported_modes() {
+        let line = concat!(
+            "__MAAPETIT_EVENT_V1__",
+            r#"{"v":1,"event_id":"pond1","kind":"fishing.radiant_new_catch","occurred_at":"now","data":{"mode":"inland_lake","fish_name":null,"cast_index":7}}"#
+        );
+        let event = parse_agent_event_line(line).unwrap().unwrap();
+        assert_eq!(event.catch_flags(), Some((true, true)));
+        assert!(parse_agent_event_line(&line.replace("inland_lake", "coastal")).is_err());
+        assert!(parse_agent_event_line(&line.replace("inland_lake", "other")).is_err());
     }
 
     #[test]

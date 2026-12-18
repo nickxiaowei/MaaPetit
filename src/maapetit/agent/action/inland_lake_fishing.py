@@ -38,6 +38,7 @@ from maapetit.agent.claim_assist import (
     warn_if_invalid_scheduled_footprints_time,
 )
 from maapetit.agent.client_config import parse_custom_param
+from maapetit.agent.client_events import emit_pond_catch
 from maapetit.agent.coastal_ai import get_fish_detector
 from maapetit.agent.coastal_samples import CoastalSampleCollector, submit_aim_samples
 from maapetit.agent.coastal_vision import (
@@ -1798,6 +1799,7 @@ def _fish_confirmed_target(
                 reel_timeout=reel_timeout,
                 record_harvest=record_harvest,
                 cast_idx=counters.casts + 1,
+                detect_radiant=True,
                 screenshot_dir=screenshot_dir,
                 mask_screenshot_uid=mask_screenshot_uid,
                 detect_reticle=(
@@ -1857,6 +1859,13 @@ def _fish_confirmed_target(
         if isinstance(loop_outcome, CastCaught):
             counters.catches += 1
             stop_ctrl.note_catch()
+            if not loop_outcome.stopped and not runtime.stopped:
+                emit_pond_catch(
+                    fish_name=loop_outcome.name,
+                    cast_index=counters.casts,
+                    is_radiant=loop_outcome.is_radiant,
+                    is_new=loop_outcome.is_new,
+                )
             if sampler is not None:
                 submit_aim_samples(
                     sampler,

@@ -1,3 +1,4 @@
+import { aggregatorEnabled, setAggregatorEnabled } from '@/services/aggregatorService';
 import { ConfigTransfer } from './ConfigTransfer';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -188,11 +189,22 @@ export function GeneralSection() {
     ...instances.map((inst) => ({ value: inst.id, label: inst.name })),
   ];
 
+  const [community, setCommunity] = useState(aggregatorEnabled);
   return (
     <section id="section-general" className="space-y-4">
       <h2 className="text-base font-bold text-text-primary">{t('settings.general')}</h2>
 
       <ConfigTransfer />
+      {isTauri() && <div className="mp-card">
+        <div className="mp-set-row">
+          <div className="mp-set-row-left">
+            <div className="mp-set-row-label">{t('aggregator.tabTitle')}</div>
+            <p className="text-xs text-text-secondary">{t('qqPrivate.communityHint')}</p>
+          </div>
+          <SwitchButton ariaLabel={t('aggregator.tabTitle')} value={community}
+            onChange={value => { setAggregatorEnabled(value); setCommunity(value); }} />
+        </div>
+      </div>}
       {/* 启动、托盘与交互 */}
       <div className="mp-card">
 

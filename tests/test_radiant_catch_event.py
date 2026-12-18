@@ -47,6 +47,18 @@ class ClientEventTests(unittest.TestCase):
         })
         self.assertEqual(len(event["event_id"]), 32)
 
+    def test_pond_event_combines_badges_and_skips_ordinary_catches(self) -> None:
+        with patch.object(ce, "_write_event_line") as write:
+            for radiant, new in ((False, False), (True, False), (False, True), (True, True)):
+                ce.emit_pond_catch(fish_name=None, cast_index=7, is_radiant=radiant, is_new=new)
+        events = [json.loads(call.args[0].removeprefix(ce.CLIENT_EVENT_PREFIX)) for call in write.call_args_list]
+        self.assertEqual(
+            [event["kind"] for event in events],
+            ["fishing.radiant_catch", "fishing.new_catch", "fishing.radiant_new_catch"],
+        )
+        for event in events:
+            self.assertEqual(event["data"], {"mode": "inland_lake", "fish_name": None, "cast_index": 7})
+
     def test_radiant_catch_event_normalizes_unknown_name_and_negative_cast(self) -> None:
         with patch.object(ce, "_write_event_line") as write_line:
             ce.emit_radiant_catch(fish_name="  ", cast_index=-3)

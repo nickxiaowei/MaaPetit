@@ -89,13 +89,13 @@ describe('F-02 catalog price and metadata', () => {
 });
 describe('F-03 player grouping retains all original interactions', () => {
   const rows = [{ id: 'a', author_uid: '123456789', star_code: 'AB12CD34', crops_data: '小麦:24', likes: 2 }, { id: 'b', author_uid: '123456789', star_code: 'AB12CD34', crops_data: '辣椒:19', likes: 3 }, { id: 'c', star_code: 'CD34EF56', crops_data: '水稻:6' }];
-  it.each(['card', 'list'])('merges the same player in %s and keeps both per-item likes and own deletes', view => {
+  it.each(['card', 'list'])('merges the same player in %s and excludes likes and deletes', view => {
     fixture.channel = 'vegetable_price'; fixture.view = view; fixture.owners = { a: 'fixture-a', b: 'fixture-b' }; fixture.response = response('vegetable_prices', rows);
     const html = renderToStaticMarkup(createElement(AggregatorPage));
     expect(html.match(view === 'card' ? /<article/g : /<tr class=/g)).toHaveLength(2);
     expect(html).toContain('小麦'); expect(html).toContain('辣椒'); expect(html).toContain('水稻');
     expect(html).toContain('data-vegetable-record="a"'); expect(html).toContain('data-vegetable-record="b"');
-    expect(html.match(/common\.delete/g)).toHaveLength(2); expect(html.match(/aria-label="aggregator.like/g)).toHaveLength(3);
+    expect(html).not.toContain('common.delete'); expect(html).not.toContain('aria-label="aggregator.like');
     expect(html).not.toContain('fixture-a'); expect(html).not.toContain('fixture-b');
   });
   it('preserves server order and all original record IDs after filtering/grouping', () => {
@@ -132,7 +132,8 @@ describe('F-05 scoped theme contrast', () => {
     expect(css).toContain('.aggregator-primary {');
     expect(css).toContain('background: var(--aggregator-accent-fill) !important;');
     const html = renderToStaticMarkup(createElement(AggregatorPage));
-    expect(html).toContain('aggregator-primary');
+    expect(html).toContain('aggregator-surface');
+    expect(html).not.toContain('aggregator.publish');
     expect(html).not.toContain('!bg-accent !text-on-accent');
   });
   it.each(['quece', 'petit', 'starlight', 'sakura', 'terracotta', 'violet', 'twilight', 'crimson'])('meets 4.5 for light %s fill/hover and accent text on all light surfaces', name => {

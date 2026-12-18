@@ -11,21 +11,25 @@ pub(crate) mod system;
 pub(crate) mod tray;
 pub(crate) mod window_pin;
 
-/// Private QQ operations are only available to the local desktop settings view.
-#[tauri::command]
-async fn qq_private(window: tauri::WebviewWindow, request: maapetit_app::qq::Action)
-    -> Result<serde_json::Value, String>
-{
-    if window.label() != "main" {
-        return Err("仅限桌面主窗口".into());
-    }
-    maapetit_app::qq::control(request).await
-}
-
 /// Keep the IPC surface in the desktop adapter. The application only installs it.
 pub(super) fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
-        qq_private,
+        core_bridge::qq_legacy,
+        core_bridge::qq_forget,
+        core_bridge::aggregator_fetch,
+        core_bridge::aggregator_cache_status,
+        core_bridge::aggregator_clear_cache,
+        core_bridge::send_external_notifications_v2,
+        core_bridge::test_external_notification_v2,
+        core_bridge::qq_bind_start,
+        core_bridge::qq_bind_poll,
+        core_bridge::wx_start,
+        core_bridge::wx_poll,
+        core_bridge::wx_confirm,
+        core_bridge::wx_clear,
+        core_bridge::wx_restore,
+        core_bridge::wx_set_automatic,
+        core_bridge::wx_unlink,
         core_bridge::get_account_state,
         core_bridge::read_album_sync,
         core_bridge::get_redeem_codes_state,

@@ -43,6 +43,7 @@ const HANDBOOK_ITEMS: SidebarNavItem[] = [
 ];
 
 const COMMUNITY_TOOL_ITEMS: SidebarNavItem[] = [
+  { page: 'aggregator', labelKey: 'aggregator.tabTitle', fallback: '聚合站', iconSrc: GAME_ICONS.ticket, desktopOnly: true },
   {
     page: 'assist',
     labelKey: 'residentAssist.title',

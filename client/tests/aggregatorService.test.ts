@@ -6,7 +6,7 @@ const bridge = vi.hoisted(() => ({ invoke: vi.fn(), apiGet: vi.fn(), apiPost: vi
 vi.mock('@tauri-apps/api/core', () => ({ invoke: bridge.invoke }));
 vi.mock('@/utils/backendApi', () => ({ apiGet: bridge.apiGet, apiPost: bridge.apiPost }));
 vi.mock('@/utils/paths', () => ({ isTauri: bridge.isTauri }));
-afterEach(() => { vi.restoreAllMocks(); bridge.isTauri.mockReturnValue(false); });
+afterEach(() => { vi.unstubAllGlobals(); bridge.invoke.mockClear(); vi.restoreAllMocks(); bridge.isTauri.mockReturnValue(false); });
 const body = { data: { items: [{ id: 1, owner_token: 'secret', nested: [{ access_token: 'secret', name: 'safe' }] }], pagination: { total: '1' } } };
 const identity = { starCode: 'ab12cd34', authorName: 'fixture', authorUid: '123456789', authorClientToken: 'fixture-client' };
 const mutationCases: { request: AggregatorMutateRequest; method: string; path: string }[] = [
@@ -105,7 +105,19 @@ describe('crop data helpers and production transport', () => {
     const result = mergeVegetablePlayers([{ id: 1, author_uid: '1', crops_data: '辣椒:19' }, { id: 2, author_uid: '1', crops_data: '小麦:12' }, { id: 3, author_name: 'same' }, { id: 4, author_name: 'same' }]);
     expect(result).toHaveLength(3); expect(result[0].crops).toHaveLength(2);
   });
-  it.each([true, false])('never contacts the aggregator on desktop=%s', async desktop => {
+  it('uses only desktop IPC for public queries by default and blocks private data', async () => {
+    vi.stubGlobal('localStorage', { getItem: () => null });
+    bridge.isTauri.mockReturnValue(true);
+    const request = { endpoint: 'shop_items' as const, search: 'tea' };
+    await aggregatorFetch(request);
+    expect(bridge.invoke).toHaveBeenCalledWith('aggregator_fetch', { request });
+    await expect(aggregatorFetch({ ...request, ownerToken: 'private' })).rejects.toThrow('Public');
+    await expect(aggregatorFetch({ endpoint: 'my_posts' })).rejects.toThrow('Public');
+    for (const { request: write } of mutationCases) await expect(aggregatorMutate(write)).rejects.toThrow('Offline');
+    expect(bridge.invoke).toHaveBeenCalledTimes(1);
+  });
+  it.each([true, false])('never contacts the aggregator when disabled on desktop=%s', async desktop => {
+    vi.stubGlobal('localStorage', { getItem: () => 'off' });
     bridge.isTauri.mockReturnValue(desktop);
     const fetcher = vi.spyOn(globalThis, 'fetch');
     await expect(aggregatorFetch({ endpoint: 'shop_items' })).rejects.toThrow('Offline');

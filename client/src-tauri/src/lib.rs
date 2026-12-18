@@ -264,7 +264,16 @@ pub fn run() {
             // 先注册共享状态，再启动依赖这些状态的后台任务，避免启动竞态
             app.manage(events.clone());
             app.manage(app_config.clone());
-            maapetit_app::qq::initialize();
+            maapetit_notification::desktop::initialize();
+            let aggregator = Arc::new(
+                maapetit_aggregator::AggregatorState::new(
+                    maapetit_storage::get_app_data_dir()
+                        .ok()
+                        .map(|d| d.join("cache").join("aggregator")),
+                )
+                .map_err(std::io::Error::other)?,
+            );
+            app.manage(aggregator);
             let settings = maapetit_web::WebSettings::desktop(&app_config.snapshot().value);
             let server = if settings.enabled {
                 tauri::async_runtime::block_on(async {

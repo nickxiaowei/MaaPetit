@@ -8,15 +8,15 @@ it('keeps the webview offline and excludes updates, uploads and generic HTTP com
   const pi = JSON.parse(read('../../interface.json'));
   expect(pi.auto_update_ui).toBe(false);
   expect(pi.auto_update_maafw).toBe(false);
-  expect(read('../src/services/aggregatorService.ts')).not.toMatch(/\bfetch\(|aggregator_fetch|aggregator_mutate|apiPost\(/);
+  expect(read('../src/services/aggregatorService.ts')).not.toMatch(/\bfetch\(|aggregator_mutate|apiPost\(/);
   expect(read('../src/components/settings/FeedbackSection.tsx')).not.toMatch(/openUrl|feedbackUrl/);
   expect(read('../src-tauri/src/lib.rs')).not.toMatch(/wx_start|wx_restore|qq_bind_start|diagnostic_upload/);
   for (const key of ['telemetry', 'github', 'mirrorchyan_rid']) expect(pi).not.toHaveProperty(key);
   expect(read('../src/App.tsx')).not.toMatch(/silentUpdater|initTelemetry|tryAutoInstallUpdate|getPendingUpdateInfo/);
   expect(read('../src-tauri/src/lib.rs')).not.toMatch(/tauri_plugin_http|telemetry::|download_file|apply_full_update|start_web_server|send_external_notifications|aggregator_fetch/);
   // The host now registers commands and HTTP routes in separate crates.
-  expect(read('../src-tauri/Cargo.toml')).not.toMatch(/tauri-plugin-http|maapetit-(telemetry|notification|aggregator|update)/);
-  expect(read('../src-tauri/src/commands/mod.rs')).not.toMatch(/telemetry_init|download_file|send_external_notifications|aggregator_fetch|wx_start|qq_bind_start/);
+  expect(read('../src-tauri/Cargo.toml')).not.toMatch(/tauri-plugin-http|maapetit-(telemetry|update)/);
+  expect(read('../src-tauri/src/commands/mod.rs')).not.toMatch(/telemetry_init|download_file|aggregator_mutate|aggregator_get_icon/);
   const web = read('../src-tauri/crates/maapetit-web/src/lib.rs');
   expect(web).not.toMatch(/UdpSocket|\/(updates|notifications|aggregator)\b/);
   const server = read('../src-tauri/crates/maapetit-web/src/server.rs');
@@ -32,17 +32,26 @@ it('keeps the webview offline and excludes updates, uploads and generic HTTP com
   expect(csp).toContain("connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost;");
 });
 
-it('limits private QQ to a native, opt-in, fixed-destination channel', () => {
-  const qq = read('../src-tauri/crates/maapetit-app/src/qq.rs');
-  const hosts = new Set([...qq.matchAll(/https?:\/\/([^/"]+)/g)].map(m => m[1]));
-  expect(hosts).toEqual(new Set(['q.qq.com', 'bots.qq.com', 'api.sgroup.qq.com']));
-  expect(qq).toMatch(/enabled:\s*false/);
-  expect(qq).toContain('.https_only(true)');
-  expect(qq).toContain('.no_proxy()');
-  expect(qq).toContain('redirect::Policy::none()');
-  expect(qq).not.toMatch(/\.multipart\(|\.form\(|\.attachment\(/);
-  expect(read('../src-tauri/src/commands/mod.rs')).toContain('window.label() != "main"');
-  expect(read('../src-tauri/crates/maapetit-web/src/lib.rs')).not.toContain('qq_private');
+it('restricts desktop messaging and community queries to their intended hosts', () => {
+  const native = read('../src-tauri/crates/maapetit-notification/src/lib.rs');
+  const qq = native.split('#[cfg(test)]\nmod tests')[0];
+  const wx = read('../src-tauri/crates/maapetit-notification/src/weixin/mod.rs').split('#[cfg(test)]\nmod tests')[0];
+  const publicApi = read('../src-tauri/crates/maapetit-aggregator/src/lib.rs');
+  expect(qq).not.toMatch(/send_webhook|custom_webhook_request/);
+  expect(qq).toContain('desktop::resolve(config)');
+  expect(publicApi).not.toMatch(/\.post\(|\.request\(|\.put\(|\.delete\(|\.patch\(/);
+  for (const [code, hosts] of [
+    [qq, ['q.qq.com','api.sgroup.qq.com','bots.qq.com']],
+    [wx, ['ilinkai.weixin.qq.com']],
+    [publicApi, ['xbgd.sanha2333.cn']],
+  ] as const) {
+    expect(new Set([...code.matchAll(/https?:\/\/([^/"\s]+)/g)].map(m => m[1]))).toEqual(new Set(hosts));
+    expect(code).toContain('.https_only(true)');
+    expect(code).toContain('.no_proxy()');
+    expect(code).toContain('redirect::Policy::none()');
+    expect(code).not.toMatch(/\.multipart\(|\.attachment\(/);
+  }
+  expect(read('../src-tauri/src/commands/core_bridge.rs')).toContain('window.label() != "main"');
 });
 
 it('ignores external notification destinations from legacy configs', async () => {

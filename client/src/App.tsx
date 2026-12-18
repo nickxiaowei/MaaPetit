@@ -1,3 +1,7 @@
+import { aggregatorEnabled } from '@/services/aggregatorService';
+import { isWeixinLab, restoreWeixinSession } from '@/utils/weixinSession';
+import { useAggregatorItemSubscriptionNotifier } from '@/utils/useAggregatorItemSubscriptionNotifier';
+import { useAggregatorVegetablePriceSubscriptionNotifier } from '@/utils/useAggregatorVegetablePriceSubscriptionNotifier';
 import { useAccountStateStore } from '@/stores/accountStateStore';
 import { useIntegrityStore } from '@/stores/integrityStore';
 import { IntegrityBanner } from '@/components/shell/IntegrityNotice';
@@ -140,7 +144,10 @@ const LazyVersionWarningModal = lazy(async () => {
   return { default: module.VersionWarningModal };
 });
 
+const LazyAggregatorPage = lazy(() => import('@/components/AggregatorPage'));
 function App() {
+  useAggregatorItemSubscriptionNotifier();
+  useAggregatorVegetablePriceSubscriptionNotifier();
   const logRetentionDays = useAppStore((state) => state.logRetentionDays);
   const anyInstanceRunning = useAppStore((state) => state.instances.some((instance) => instance.isRunning));
   const explorationEnabled = useExplorationStore((state) => state.enabled);
@@ -379,7 +386,18 @@ function App() {
       pendingLockedBannerRef.current = 0;
       toast.warning(
         i18n.t('config.lockedSecretsBanner', { count: lockedCount }),
-        { duration: 10000 },
+        isTauri()
+          ? {
+              duration: 10000,
+              action: {
+                label: i18n.t('config.resetLockedSecretsButton'),
+                onClick: () => {
+                  useAppStore.getState().setSettingsTargetSection('notification');
+                  useAppStore.getState().setCurrentPage('settings');
+                },
+              },
+            }
+          : undefined,
       );
     }
     const recovery = pendingRecoveryRef.current;
@@ -784,6 +802,22 @@ function App() {
         }
       }
 
+      if (isTauri()) {
+        // Import the existing desktop channel by reference only, never expose its secret.
+        try {
+          const legacy = await invoke<{ enabled: boolean; minutes: number } | null>('qq_legacy');
+          const state = useAppStore.getState();
+          if (legacy && !state.externalNotification.delivery.legacyImported) {
+            state.addExternalNotificationConfig({ type: 'qqBot', id: 'offline-qq', format: 'plain',
+              enabled: legacy.enabled, appId: 'offline-v1', userOpenid: 'vault', appSecret: 'vault' });
+            state.setExternalNotificationDelivery({ legacyImported: true, enable: legacy.enabled,
+              sendWhenStopped: true, treeProgress: true, bridgeProgress: true, progressMinutes: legacy.minutes });
+          }
+        } catch { toast.error(i18n.t('qqPrivate.legacyError')); }
+        if (!isWeixinLab() && !await restoreWeixinSession()) {
+          toast.error('微信绑定恢复失败，请在通知设置中重试。');
+        }
+      }
       log.info('加载完成, 项目:', result.interface.name);
       setLoadingState('success');
       // 浏览器 Web 端刷新后恢复当前标签页页面；必须等 interface / 配置加载完成，
@@ -1700,7 +1734,8 @@ function App() {
         topBanner={desktopTopBanner}
         globalModals={globalModals}
         mainWorkspace={<DesktopMainWorkspace />}
-        aggregatorView={null}
+        aggregatorView={isTauri() && currentPage === 'aggregator' ? (aggregatorEnabled()
+          ? <LazyAggregatorPage /> : <p className="p-6 text-sm text-text-secondary">{i18n.t('qqPrivate.communityOff')}</p>) : null}
         statisticsView={
           <div key="statistics-page" className="flex-1 min-h-0 flex flex-col">
             <LazyTaskStatsPage onClose={() => setCurrentPage('main')} />

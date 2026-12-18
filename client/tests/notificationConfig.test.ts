@@ -66,6 +66,13 @@ describe('external notification config migration and normalization', () => {
       } as unknown as ExternalNotificationSettings,
     });
     expect(optedOut.delivery.sendOnRadiantCatch).toBe(false);
+    expect(missing.delivery.sendOnNewPondFish).toBe(true);
+    expect(optedOut.delivery.sendOnNewPondFish).toBe(false);
+    optedOut.delivery.sendOnNewPondFish = true;
+    const saved = serializeExternalNotificationSettings(optedOut);
+    const pondOnly = loadExternalNotificationSettings({ externalNotification: saved });
+    expect(pondOnly.delivery.sendOnRadiantCatch).toBe(false);
+    expect(pondOnly.delivery.sendOnNewPondFish).toBe(true);
   });
 
   it('preserves the order and delivery preferences of remaining channels', () => {

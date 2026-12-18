@@ -284,12 +284,17 @@ export type ExternalNotificationConfig = CustomWebhookNotificationConfig | QqBot
 
 // 外部通知投递条件
 export interface ExternalNotificationDeliverySettings {
+  legacyImported?: boolean;
+  treeProgress?: boolean;
+  bridgeProgress?: boolean;
+  progressMinutes?: number;
   enable: boolean; // 总开关
   sendWhenComplete: boolean; // 运行结束且未记录失败证据时发送
   sendWhenStopped: boolean;
   sendWhenError: boolean; // 有任务失败时发送
-  /** Include coastal radiant catches in external notifications. Missing legacy values default to true. */
+  /** Instant radiant alerts for coastal and pond fishing. */
   sendOnRadiantCatch?: boolean;
+  sendOnNewPondFish?: boolean;
   detailLevel: 'compact' | 'detailed';
   includeFishingStats: boolean;
 }
@@ -307,6 +312,7 @@ export const defaultExternalNotificationSettings: ExternalNotificationSettings =
     sendWhenStopped: false,
     sendWhenError: true,
     sendOnRadiantCatch: true,
+    sendOnNewPondFish: true,
     detailLevel: 'detailed',
     includeFishingStats: true,
   },

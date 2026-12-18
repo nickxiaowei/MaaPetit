@@ -448,7 +448,7 @@ export default {
     "openSite": "元のサイトを開く",
     "subscriptions": {
         "title": "購入リマインダー",
-        "hint": "クライアントの起動中に確認し、設定で有効な QQ Bot または Webhook から通知します。初期設定は翌日の 09:00 です。",
+        "hint": "クライアントの起動中に確認し、設定で有効な QQ Bot または WeChat から通知します。初期設定は翌日の 09:00 です。",
         "itemName": "アイテム名",
         "itemPlaceholder": "アイテム名を入力または検索",
         "remindAt": "通知時刻",
@@ -473,18 +473,18 @@ export default {
         "notificationNoListings": "現在販売中の出品はありません。",
         "notificationNoStarCodes": "出品は見つかりましたが、星空コードがありません。",
         "notificationStarCodes": "星空コード",
-        "notificationSetupNotice": "リマインダーを送るには、通知設定で外部通知を有効にし、QQ Bot または Webhook を設定してください。",
+        "notificationSetupNotice": "リマインダーを送るには、通知設定で外部通知を有効にし、QQ Bot または WeChat を設定してください。",
         "openNotificationSettings": "通知設定を開く"
     },
     "priceSubscriptions": {
         "tabTitle": "価格通知",
         "title": "最高価格アラート",
-        "description": "現在の価格更新期間に、登録した作物または全体で新しい最高値が出たとき、設定済みの QQ Bot または Webhook に通知します。",
+        "description": "現在の価格更新期間に、登録した作物または全体で新しい最高値が出たとき、設定済みの QQ Bot または WeChat に通知します。",
         "cropLabel": "作物を選択",
         "addCrop": "この作物の最高値を通知",
         "addAll": "全作物の最高値を通知",
         "refreshHint": "価格データは通常 12:00 と 20:00 に更新されます。クライアントの実行中、通知先が有効な場合に定期確認します。",
-        "notificationSetupHint": "通知設定で QQ Bot または Webhook を有効にすると、価格アラートを受け取れます。",
+        "notificationSetupHint": "通知設定で QQ Bot または WeChat を有効にすると、価格アラートを受け取れます。",
         "openNotificationSettings": "通知設定を開く",
         "allCrops": "全作物",
         "cropScope": "現在の価格期間にこの作物の新しい最高値を通知",
@@ -779,6 +779,13 @@ export default {
 
   // 設定
   qqPrivate: {
+    treeProgress: "伐採の定期通知",
+    bridgeProgress: "橋釣りの定期通知",
+    progressMinutes: "両方の間隔（分）",
+    communityHint: "検索と購読のクエリのみ xbgd.sanha2333.cn に送ります。個人情報は投稿しません。",
+    communityOff: "設定 → 一般で集約サイトを有効にしてください。",
+    legacyError: "QQ の登録情報を読み取れません。",
+    forgetError: "以前の QQ 認証情報を削除できません。",
     title: "QQ 個別通知",
     enable: "Tencent QQ への接続を許可",
     privacy: "QQ との連携、認証、個別メッセージのみに接続します。連携後はタスクの結果、時間、件数を送信します。ゲーム UID、スクリーンショット、ログは送りません。",

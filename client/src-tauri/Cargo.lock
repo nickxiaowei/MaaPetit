@@ -2574,29 +2574,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "maapetit-aggregator"
+version = "2.7.1-maapetit.31"
+dependencies = [
+ "axum",
+ "chrono",
+ "flate2",
+ "futures-util",
+ "log",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "maapetit-app"
 version = "2.7.1-maapetit.31"
 dependencies = [
- "aes-gcm",
  "axum",
- "base64 0.22.1",
  "chrono",
- "getrandom 0.2.17",
  "log",
  "maapetit-account",
  "maapetit-config",
  "maapetit-core",
- "maapetit-credentials",
  "maapetit-maa",
+ "maapetit-notification",
  "maapetit-platform",
  "maapetit-storage",
- "qrcode",
- "reqwest",
  "serde",
  "serde_json",
  "sys-locale",
  "tokio",
- "urlencoding",
  "uuid",
 ]
 
@@ -2717,6 +2727,27 @@ dependencies = [
  "tokio-util",
  "windows 0.61.3",
  "winsafe",
+]
+
+[[package]]
+name = "maapetit-notification"
+version = "2.7.1-maapetit.31"
+dependencies = [
+ "aes-gcm",
+ "base64 0.22.1",
+ "chrono",
+ "getrandom 0.2.17",
+ "log",
+ "maapetit-config",
+ "maapetit-credentials",
+ "maapetit-storage",
+ "qrcode",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "urlencoding",
 ]
 
 [[package]]
@@ -2916,11 +2947,13 @@ dependencies = [
  "base64 0.22.1",
  "log",
  "maapetit-account",
+ "maapetit-aggregator",
  "maapetit-app",
  "maapetit-assets",
  "maapetit-config",
  "maapetit-core",
  "maapetit-maa",
+ "maapetit-notification",
  "maapetit-platform",
  "maapetit-routes",
  "maapetit-storage",

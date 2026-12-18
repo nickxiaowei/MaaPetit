@@ -7,3 +7,5 @@ export { DebugSection } from './DebugSection';
 export { FeedbackSection } from './FeedbackSection';
 export { AboutSection } from './AboutSection';
 export { CustomAccentModal } from './CustomAccentModal';
+export { WebServerSection } from './WebServerSection';
+export { NotificationSection } from './NotificationSection';

@@ -1,5 +1,7 @@
 [workspace]
 members = [
+    "crates/maapetit-notification",
+    "crates/maapetit-aggregator",
     ".",
     "crates/maapetit-app",
     "crates/maapetit-assets",
@@ -19,6 +21,9 @@ members = [
 resolver = "2"
 
 [workspace.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+maapetit-notification = { path = "crates/maapetit-notification" }
+maapetit-aggregator = { path = "crates/maapetit-aggregator" }
 maapetit-app = { path = "crates/maapetit-app" }
 maapetit-assets = { path = "crates/maapetit-assets" }
 maapetit-account = { path = "crates/maapetit-account" }
@@ -80,8 +85,10 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = ["codegen"] }
 
 [dependencies]
+maapetit-notification.workspace = true
+maapetit-aggregator.workspace = true
 maapetit-assets.workspace = true
-maapetit-app = { workspace = true, features = ["qq"] }
+maapetit-app.workspace = true
 maapetit-account.workspace = true
 maapetit-config.workspace = true
 maapetit-maa.workspace = true

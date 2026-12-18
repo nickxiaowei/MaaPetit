@@ -448,7 +448,7 @@ export default {
     "openSite": "원본 사이트 열기",
     "subscriptions": {
         "title": "구매 알림",
-        "hint": "클라이언트가 실행 중일 때 확인하며 설정에서 활성화한 QQ 봇 또는 Webhook으로 보냅니다. 기본 시간은 내일 09:00입니다.",
+        "hint": "클라이언트가 실행 중일 때 확인하며 설정에서 활성화한 QQ 봇 또는 WeChat으로 보냅니다. 기본 시간은 내일 09:00입니다.",
         "itemName": "아이템 이름",
         "itemPlaceholder": "아이템 이름 입력 또는 검색",
         "remindAt": "알림 시간",
@@ -473,7 +473,7 @@ export default {
         "notificationNoListings": "현재 판매 중인 상품이 없습니다.",
         "notificationNoStarCodes": "판매 목록은 있지만 사용할 수 있는 별 코드가 없습니다.",
         "notificationStarCodes": "별 코드",
-        "notificationSetupNotice": "알림을 받으려면 알림 설정에서 외부 알림을 켜고 QQ 봇 또는 Webhook을 설정하세요.",
+        "notificationSetupNotice": "알림을 받으려면 알림 설정에서 외부 알림을 켜고 QQ 봇 또는 WeChat을 설정하세요.",
         "openNotificationSettings": "알림 설정 열기"
     },
     "priceSubscriptions": {
@@ -779,6 +779,13 @@ export default {
 
   // 설정
   qqPrivate: {
+    treeProgress: "벌목 진행 알림",
+    bridgeProgress: "다리 낚시 진행 알림",
+    progressMinutes: "두 알림 간격(분)",
+    communityHint: "검색 및 구독 쿼리만 xbgd.sanha2333.cn에 보냅니다. 개인 정보를 게시하지 않습니다.",
+    communityOff: "설정 → 일반에서 커뮤니티를 켜세요.",
+    legacyError: "기존 QQ 연결 정보를 읽을 수 없습니다.",
+    forgetError: "이전 QQ 자격 증명을 삭제하지 못했습니다.",
     title: "QQ 개인 알림",
     enable: "Tencent QQ 연결 허용",
     privacy: "QQ 연동, 인증 및 개인 메시지에만 연결합니다. 연동 후 작업 결과, 시간 및 횟수를 보냅니다. 게임 UID, 스크린샷, 로그는 전송하지 않습니다.",
