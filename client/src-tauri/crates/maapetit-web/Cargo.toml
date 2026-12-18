@@ -9,6 +9,7 @@ maapetit-app.workspace = true
 maapetit-assets.workspace = true
 rand = "0.8"
 sha2.workspace = true
+sysinfo.workspace = true
 subtle = "2"
 maapetit-account.workspace = true
 maapetit-config.workspace = true

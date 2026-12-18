@@ -21,6 +21,10 @@ it('keeps the webview offline and excludes updates, uploads and generic HTTP com
   expect(web).not.toMatch(/UdpSocket|\/(updates|notifications|aggregator)\b/);
   const server = read('../src-tauri/crates/maapetit-web/src/server.rs');
   expect(server).toContain('let ip = Ipv4Addr::LOCALHOST;');
+  expect(server).toContain('settings["offlineLanHttp"] == true && settings["offlineWebEnabled"] == true');
+  expect(server).toContain('if !ip.is_private()');
+  expect(server).toContain('middleware::from_fn(private_peer)');
+  expect(server).not.toMatch(/settings\["(allowLanHttp|webServerEnabled)"\]/);
   expect(server).not.toMatch(/Ipv4Addr::UNSPECIFIED|Ipv6Addr::UNSPECIFIED/);
   expect(read('../src-tauri/crates/maapetit-maa/src/mxu_actions.rs')).not.toContain('MXU_WEBHOOK_ACTION');
   expect(read('../src-tauri/capabilities/default.json')).not.toContain('http:');

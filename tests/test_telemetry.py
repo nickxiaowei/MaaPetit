@@ -38,6 +38,20 @@ class TestDiagnosticUidMask(unittest.TestCase):
 
 
 class TestOfflineActions(unittest.TestCase):
+    def test_shop_scan_only_accepts_local_steps(self):
+        import json
+        from pathlib import Path
+        from maapetit.agent.shop_item_scan import ShopItemScanRunner
+
+        task = json.loads((Path(__file__).resolve().parents[1] / "tasks/ShopItemScan.json").read_text("utf8"))
+        steps = task["task"][0]["pipeline_override"]["MaaPetit_ShopItemScan"]["custom_action_param"]["steps"]
+        runner = ShopItemScanRunner(object())
+        self.assertTrue(steps)
+        for step in steps:
+            runner._coerce_step(step)
+        with self.assertRaises(ValueError):
+            runner._coerce_step({"publish_shop_items": {"catalog_check": True}})
+
     def test_legacy_settings_cannot_collect_or_send(self):
         from maapetit.agent.coastal_samples import CoastalSampleCollector
         with patch.dict(os.environ, {

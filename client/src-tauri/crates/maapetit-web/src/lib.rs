@@ -1,6 +1,6 @@
 //! Web 服务器
 //!
-//! 基于 axum 提供 HTTP API，供浏览器客户端（本机/局域网/公网）访问。
+//! 基于 axum 提供 HTTP API，供浏览器客户端（本机/已授权的局域网）访问。
 //! 与 Tauri invoke IPC 并列，实现同一套后端状态的双通道访问。
 
 use axum::{
@@ -88,19 +88,24 @@ pub struct WebServerInfo {
     lan_addresses: Vec<LanAddress>,
 }
 
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 struct LanAddress {
     ip: Ipv4Addr,
     name: String,
 }
 
-pub fn web_server_info(listener: Option<(u16, bool)>) -> WebServerInfo {
+pub fn web_server_info(handle: Option<&ServerHandle>) -> WebServerInfo {
+    let listener = handle.and_then(ServerHandle::listener);
     WebServerInfo {
         running: listener.is_some(),
         port: listener.map(|(port, _)| port),
-        allow_lan_access: false,
-        lan_addresses: Vec::new(),
+        allow_lan_access: listener.is_some_and(|(_, lan)| lan),
+        lan_addresses: handle.map(|h| h.lan_addresses.clone()).unwrap_or_default(),
     }
+}
+
+fn private_host(host: &str) -> bool {
+    host.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_private())
 }
 
 /// axum 应用共享状态
@@ -119,12 +124,12 @@ fn is_loopback_host(host: &str) -> bool {
     trimmed.eq_ignore_ascii_case("localhost") || trimmed == "127.0.0.1" || trimmed == "::1"
 }
 
-/// Only Tauri and local loopback origins may use the API.
+/// LAN requests require an exact private Host/Origin match and explicit consent.
 fn is_allowed_origin(
     origin: &str,
-    _request_host: Option<&str>,
+    request_host: Option<&str>,
     actual_port: u16,
-    _allow_lan_access: bool,
+    allow_lan_access: bool,
 ) -> bool {
     // Tauri WebView 内嵌源（macOS/Linux: tauri://localhost；Windows WebView2: http(s)://tauri.localhost）
     if origin.eq_ignore_ascii_case("tauri://localhost")
@@ -164,7 +169,8 @@ fn is_allowed_origin(
         return port_matches;
     }
 
-    false
+    allow_lan_access && port_matches && private_host(origin_host)
+        && request_host.is_some_and(|host| authority.as_str() == host)
 }
 
 fn is_allowed_origin_value(
@@ -217,7 +223,7 @@ async fn enforce_api_origin(
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<axum::http::uri::Authority>().ok());
     let valid_host = host.as_ref().is_some_and(|h| {
-        is_loopback_host(h.host())
+        (is_loopback_host(h.host()) || (state.allow_lan_access && private_host(h.host())))
             && h.port_u16().unwrap_or(80) == state.actual_port
     });
     if !valid_host
@@ -257,12 +263,17 @@ protected_routes! {
     get "/runs" => project::history,
     get "/interface" => project::get_interface,
     get "/account-state" => account::get_account_state,
+    get "/album-sync" => account::read_album_sync,
     get "/redeem-codes" => account::get_redeem_codes_state,
     post "/redeem-codes/status" => account::set_redeem_code_status,
     get "/fishing-stats" => account::get_fishing_stats,
     post "/fishing-stats/clear" => account::clear_fishing_stats,
+    post "/fishing/flick-calibration/reset" => account::reset_flick_calibration,
     get "/harvest-stats" => account::get_harvest_stats,
     post "/harvest-stats/clear" => account::clear_harvest_stats,
+    post "/stats-accounts/delete" => account::delete_stats_account,
+    get "/diagnostics/integrity" => diagnostics::integrity,
+    post "/diagnostics/integrity/recheck" => diagnostics::recheck_integrity,
     post "/storage/usage" => diagnostics::usage,
     post "/storage/cleanup" => diagnostics::cleanup,
     post "/storage/logs" => diagnostics::logs,
@@ -508,14 +519,14 @@ mod security_hardening_tests {
     }
 
     #[test]
-    fn legacy_lan_opt_in_cannot_allow_remote_origins() {
+    fn lan_requires_opt_in_and_matching_private_origin() {
         assert!(!is_allowed_origin(
             "http://192.168.1.50:12701",
             Some("192.168.1.50:12701"),
             12701,
             false
         ));
-        assert!(!is_allowed_origin(
+        assert!(is_allowed_origin(
             "http://192.168.1.50:12701",
             Some("192.168.1.50:12701"),
             12701,

@@ -18,13 +18,13 @@ impl WebSettings {
     pub fn desktop(config: &serde_json::Value) -> Self {
         let settings = &config["settings"];
         Self {
-            enabled: false,
+            enabled: settings["offlineWebEnabled"] == true,
             port: settings["webServerPort"]
                 .as_u64()
                 .and_then(|v| u16::try_from(v).ok())
                 .filter(|&v| v != 0)
                 .unwrap_or(DEFAULT_PORT),
-            allow_lan: false,
+            allow_lan: settings["offlineLanHttp"] == true && settings["offlineWebEnabled"] == true,
         }
     }
 }
@@ -33,6 +33,7 @@ impl WebSettings {
 pub struct WebServer {
     restart: Arc<tokio::sync::Notify>,
     pub(super) sessions: Arc<session::Sessions>,
+    lan: Vec<(LanAddress, TcpListener)>,
     pub(super) listener: TcpListener,
     pub(super) router: Router,
     pub(super) address: SocketAddr,
@@ -68,6 +69,20 @@ impl WebServer {
             }
         };
         let address = listener.local_addr()?;
+        // Keep loopback. Bind only explicit RFC1918 addresses, never a wildcard.
+        let mut lan = Vec::new();
+        if settings.allow_lan {
+            for (name, network) in &sysinfo::Networks::new_with_refreshed_list() {
+                for net in network.ip_networks() {
+                    let std::net::IpAddr::V4(ip) = net.addr else { continue };
+                    if !ip.is_private() { continue; }
+                    match bind_non_inheritable_listener(SocketAddr::from((ip, address.port()))) {
+                        Ok(socket) => lan.push((LanAddress { ip, name: name.clone() }, socket)),
+                        Err(e) => log::warn!("Cannot bind LAN interface {name}: {e}"),
+                    }
+                }
+            }
+        }
         let sessions = Arc::new(session::Sessions::open(app_config.data().join("config/web-devices.json"))?);
         let restart = Arc::new(tokio::sync::Notify::new());
         let router = router(WebState {
@@ -76,12 +91,13 @@ impl WebServer {
             maa_state,
             events,
             actual_port: address.port(),
-            allow_lan_access: false,
+            allow_lan_access: !lan.is_empty(),
         });
         log::info!("Web server listening on {address}");
         Ok(Self {
             restart,
             sessions,
+            lan,
             listener,
             router,
             address,
@@ -91,8 +107,19 @@ impl WebServer {
     /// Start the server on the current runtime.
     pub fn spawn(self) -> ServerHandle {
         let address = self.address;
-        let task = tokio::spawn(async move { axum::serve(self.listener, self.router).await });
+        let lan_addresses = self.lan.iter().map(|(addr, _)| addr.clone()).collect();
+        let task = tokio::spawn(async move {
+            let mut workers = tokio::task::JoinSet::new();
+            for (_, listener) in self.lan {
+                let router = self.router.clone().layer(middleware::from_fn(private_peer));
+                workers.spawn(async move {
+                    axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>()).await
+                });
+            }
+            axum::serve(self.listener, self.router).await
+        });
         ServerHandle {
+            lan_addresses,
             restart: self.restart,
             address,
             task,
@@ -101,8 +128,20 @@ impl WebServer {
     }
 }
 
+async fn private_peer(
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<SocketAddr>,
+    req: Request,
+    next: Next,
+) -> axum::response::Response {
+    if !matches!(peer.ip(), std::net::IpAddr::V4(ip) if ip.is_private()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(req).await
+}
+
 /// Owns the serving task. Dropping the handle stops accepting requests.
 pub struct ServerHandle {
+    pub(super) lan_addresses: Vec<LanAddress>,
     restart: Arc<tokio::sync::Notify>,
     sessions: Arc<session::Sessions>,
     /// Actual bound address, including fallback.
@@ -144,7 +183,7 @@ impl ServerHandle {
     /// Only report an active listener.
     pub fn listener(&self) -> Option<(u16, bool)> {
         (!self.task.is_finished())
-            .then_some((self.address.port(), self.address.ip().is_unspecified()))
+            .then_some((self.address.port(), !self.lan_addresses.is_empty()))
     }
     /// Release the socket before the host restarts.
     pub async fn stop(mut self) -> io::Result<()> {
@@ -176,6 +215,12 @@ mod tests {
         assert!(!WebSettings::desktop(&config).allow_lan);
         config["settings"]["allowLanHttp"] = true.into();
         assert!(!WebSettings::desktop(&config).enabled);
+        config["settings"]["offlineWebEnabled"] = true.into();
+        assert!(WebSettings::desktop(&config).enabled);
+        assert!(!WebSettings::desktop(&config).allow_lan);
+        config["settings"]["offlineLanHttp"] = true.into();
+        assert!(WebSettings::desktop(&config).allow_lan);
+        config["settings"]["offlineWebEnabled"] = false.into();
         assert!(!WebSettings::desktop(&config).allow_lan);
     }
 
@@ -186,6 +231,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let handle = WebServer {
             restart: Arc::default(),
+            lan: Vec::new(),
             listener,
             router: Router::new(),
             address: addr,

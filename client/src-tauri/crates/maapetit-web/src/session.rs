@@ -485,7 +485,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn legacy_lan_pairing_cannot_issue_a_cookie() {
+    async fn lan_http_pairing_accepts_default_port_and_issues_a_browser_cookie() {
         let sessions = Arc::new(Sessions::default());
         let mut state = state(sessions.clone());
         state.allow_lan_access = true;
@@ -499,9 +499,12 @@ mod tests {
             ))
             .unwrap();
         let response = router(state).oneshot(request).await.unwrap();
-        assert_eq!(response.status(), StatusCode::FORBIDDEN);
-        assert!(!response.headers().contains_key("set-cookie"));
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let cookie = response.headers()["set-cookie"].to_str().unwrap();
+        assert!(cookie.contains("HttpOnly; SameSite=Strict; Path=/api"));
+        assert!(!cookie.contains("Secure"));
     }
+
 
     fn state(sessions: Arc<Sessions>) -> WebState {
         WebState {

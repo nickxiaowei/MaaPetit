@@ -112,6 +112,7 @@ impl Runner {
         let run = Run::new(&id, trigger);
         let admission = maa::Reservation::acquire(&self.maa, &id, run.active(policy), &self.events);
         self.maa.runs.spawn(async move {
+            let _fishing = maapetit_account::track_fishing_run(run.id());
             let result = match admission {
                 Ok(permit) => {
                     let stop = permit.signal().clone();
@@ -176,7 +177,7 @@ impl Runner {
                     continue;
                 }
                 #[cfg(feature = "qq")]
-                progress.tick(id, &self.config, &self.maa, &self.events, run.started_at);
+                progress.tick(id, &self.config, &self.maa, &self.events, run.id(), group);
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
             // The group still owns the activity guard, so a successor cannot lose its agents.
@@ -313,6 +314,7 @@ pub async fn begin_manual_until<F: std::future::Future<Output = ()> + Send + 'st
     let (ready, started) = tokio::sync::oneshot::channel();
     maa.runs.spawn(async move {
         let run = Run::new(&id, Trigger::Manual);
+        let _fishing = maapetit_account::track_fishing_run(run.id());
         let active = run.active(None);
         let run_id = active.id.clone();
         let reservation = maa::Reservation::acquire(&runner.maa, &id, active, &runner.events)

@@ -8,11 +8,11 @@ from maapetit.agent.action import flower_placement as action
 from maapetit.agent.action.flower_placement import FlowerPlacement, PlacementError, Target, parse_targets
 
 
-@pytest.mark.parametrize(("rows", "cols"), [(14, 9), (9, 14), (14, 14)])
+@pytest.mark.parametrize(("rows", "cols"), [(16, 9), (9, 16), (16, 16)])
 def test_oversized_layout_stops_before_game_capture_or_input(monkeypatch, rows, cols):
     monkeypatch.setattr(action, "sys", SimpleNamespace(platform="win32"))
     rt = Mock(stopped=False)
-    with pytest.raises(PlacementError, match=f"{rows}×{cols}.*13×13"):
+    with pytest.raises(PlacementError, match=f"{rows}×{cols}.*15×15"):
         FlowerPlacement(rt).run(dict(mode="place", rows=rows, cols=cols, cells=["白百合"] * (rows*cols)))
     assert not rt.method_calls
 

@@ -2,7 +2,7 @@
 
 > Development on dev_offline is local. Follow AGENTS.md at the repository root for validation. PR, CI and release procedures below describe upstream only.
 
-Contributions for bug fixes, game patch updates, UI fixes, and bilingual docs are welcome. Focused pull requests tested in-game get reviewed much faster.
+Contributions for bug fixes, game patch updates, UI fixes, and bilingual docs are welcome. Before proposing or implementing new features, check the [Permanent Non-Goals Statement](non-goals.md) to make sure your change does not cross project boundaries. Focused pull requests tested in-game get reviewed much faster.
 
 ## Claim Issues Early to Avoid Duplicate Work
 

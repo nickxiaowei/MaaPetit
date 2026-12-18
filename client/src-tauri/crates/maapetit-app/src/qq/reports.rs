@@ -62,7 +62,7 @@ impl Mode {
         (1..=9999).contains(&minutes).then(|| (mode, Duration::from_secs(minutes * 60)))
     }
 
-    async fn message(self, minutes: u64, start: i64, trees: Option<u32>) -> String {
+    async fn message(self, minutes: u64, run: &str, task: i64, trees: Option<u32>) -> String {
         let (label, journal) = match self {
             Self::Trees => ("自动砍树", ""),
             Self::Pond => ("鱼塘钓鱼", "inland_lake"),
@@ -73,7 +73,7 @@ impl Mode {
         if self == Self::Trees {
             if let Some(n) = trees { text.push_str(&format!("，已处理 {n} 个砍树点")); }
         } else if let Ok(stats) = maapetit_account::get_fishing_stats(None).await {
-            if let Some([casts, catches, gold, escaped]) = fishing(&stats, journal, start) {
+            if let Some([casts, catches, gold, escaped]) = fishing(&stats, journal, run, task) {
                 text.push_str(&format!("\n抛竿 {casts} 次，钓获 {catches} 条，金色 {gold} 条，逃脱 {escaped} 次"));
             }
         }
@@ -82,11 +82,13 @@ impl Mode {
 }
 
 // Only bounded scalar fields from the current session may enter a report.
-fn fishing(stats: &Value, mode: &str, start: i64) -> Option<[u64;4]> {
+fn fishing(stats: &Value, mode: &str, run: &str, task: i64) -> Option<[u64;4]> {
     items_by_day(stats)?.filter_map(|s| {
         if s["status"] != "running" || s["mode"] != mode { return None; }
         let time = chrono::DateTime::parse_from_rfc3339(s["started_at"].as_str()?).ok()?.timestamp();
-        if time < start.div_euclid(1000) { return None; }
+        if s["meta"]["maa_run_id"] != run || s["meta"]["maa_task_id"] != task {
+            return None;
+        }
         let count = |k:&str| s[k].as_u64().filter(|n| *n < 10_000_000);
         Some((time, [count("casts")?,count("catches")?,count("gold_catches")?,count("escaped")?]))
     }).max_by_key(|(t,_)| *t).map(|(_,v)| v)
@@ -129,11 +131,13 @@ mod tests {
         assert_eq!(Mode::plan(&task,5).unwrap().1, Duration::from_secs(300));
         let stats = json!({"stats":{"days":{"d":{"sessions":[{
             "mode":"inland_lake","status":"running","started_at":"2026-01-01T00:00:00Z",
+            "meta":{"maa_run_id":"run","maa_task_id":42},
             "uid":"secret","log":"secret","casts":8,"catches":6,"gold_catches":1,"escaped":2
         }]}}}});
-        assert_eq!(fishing(&stats,"inland_lake",0),Some([8,6,1,2]));
-        assert_eq!(fishing(&stats,"inland_lake",i64::MAX),None);
-        assert_eq!(fishing(&stats,"coastal",0),None);
+        assert_eq!(fishing(&stats,"inland_lake","run",42),Some([8,6,1,2]));
+        assert_eq!(fishing(&stats,"inland_lake","other",42),None);
+        assert_eq!(fishing(&stats,"coastal","run",42),None);
+        assert_eq!(fishing(&stats,"inland_lake","run",41),None);
     }
 }
 
@@ -154,7 +158,7 @@ impl Progress {
             check:now, trees:None, sending:tokio::task::JoinSet::new() }
     }
 
-    pub(crate) fn tick(&mut self, id: &str, config: &maapetit_config::AppConfigState, maa: &MaaState, events: &EventBus, start: i64) {
+    pub(crate) fn tick(&mut self, id: &str, config: &maapetit_config::AppConfigState, maa: &MaaState, events: &EventBus, run: &str, group: &maapetit_maa::TaskGroup) {
         let now = Instant::now();
         if now < self.check { return; }
         self.check = now + Duration::from_secs(1);
@@ -182,7 +186,7 @@ impl Progress {
             if let Some((_,_,interval)) = &active { self.due = now + *interval; }
             self.active = active;
         }
-        let Some((_, mode, interval)) = self.active else { return; };
+        let Some((ref key, mode, interval)) = self.active else { return; };
         if let Some(rx) = &mut self.rx {
             for _ in 0..512 {
                 match rx.try_recv() {
@@ -203,11 +207,13 @@ impl Progress {
             self.due = now + interval;
             while self.sending.try_join_next().is_some() {}
             if self.sending.is_empty() {
+                let Some(task) = group.running_task_id(key) else { return; };
+                let run = run.to_owned();
                 let revision = REVISION.subscribe();
                 let trees = self.trees;
                 let minutes = self.since.elapsed().as_secs()/60;
                 self.sending.spawn(async move {
-                    let text = mode.message(minutes,start,trees).await;
+                    let text = mode.message(minutes,&run,task,trees).await;
                     if !revision.has_changed().unwrap_or(true) { let _ = deliver(text).await; }
                 });
             }

@@ -40,7 +40,7 @@ import cv2
 import numpy as np
 from maa.custom_action import CustomAction
 
-from maapetit.agent.action.auto_recovery import recover_position
+from maapetit.agent.action.auto_recovery import parse_recovery_star_code, recover_position
 from maapetit.agent.img_types import Frame
 from maapetit.agent.claim_assist import (
     CollectionAssistVision,
@@ -119,11 +119,13 @@ from maapetit.agent.fishing_shared import (
     FallbackEatBlocked,
     FallbackEatStopped,
     FallbackEatUnconfirmed,
+    FishingEatMetrics,
     FishingModeConfig,
     StaminaExhausted,
     _never_expired,
     check_network_guard,
     ensure_stamina,
+    fishing_summary_ending,
     finish_cast_and_reel,
     pitch_to_top_down,
     try_fallback_eat,
@@ -150,7 +152,7 @@ from maapetit.agent.fishing_vision import (
     recover_unknown_fishing_overlay,
     retract_cast_and_wait,
 )
-from maapetit.agent.food_vision import FoodVision, dismiss_overeat_confirm
+from maapetit.agent.stamina import FoodVision, dismiss_overeat_confirm
 from maapetit.agent.game_keys import Binding
 from maapetit.agent.navigation import controller as _nav_ctrl
 from maapetit.agent.navigation.controller import ForegroundInput
@@ -730,7 +732,7 @@ class _AimCancelled:
 
 @dataclass(frozen=True)
 class _CastLoopStop:
-    pass
+    stop_reason: str
 
 
 @dataclass(frozen=True)
@@ -3149,6 +3151,11 @@ class CoastalFishingAction(CustomAction):
         cast_strategy = resolve_coastal_cast_strategy(params.get("cast_strategy"))
         desired_offset_px = max(-40.0, min(260.0, float(params.get("coast_offset_px", 45.0))))
         auto_recover = not patrol_only and params.get("auto_recover") is True
+        try:
+            recovery_code = parse_recovery_star_code(params) if auto_recover else None
+        except ValueError as error:
+            runtime.log(f"海岸巡逻自动复位：{error}")
+            return False
         allow_start_map_return = not auto_recover and not legacy_steering and bool(params.get("allow_start_map_return", False))
 
         if not patrol_only:
@@ -3242,6 +3249,8 @@ class CoastalFishingAction(CustomAction):
         pier_recovery_failed = False
         coast_search_failed = False
         no_catch_stopped = False
+        stamina_stopped = False
+        eat_metrics = FishingEatMetrics()
         recovery_used_since_catch = False
         auto_recoveries = 0
         auto_recovery_ok = 0
@@ -3505,8 +3514,11 @@ class CoastalFishingAction(CustomAction):
             _reset_contour_pier_state()
             # The previous patrol frame belongs to the island we are leaving.
             last_patrol_frame = None
-            runtime.log(f"{trigger}，开始码头自动脱离：拜访好友后回家。")
-            recovered = recover_position(runtime, expired=stop_ctrl.is_duration_reached, for_fishing=True)
+            visit = "使用指定星空码拜访" if recovery_code is not None else "拜访好友"
+            runtime.log(f"{trigger}，开始码头自动脱离：{visit}后回家。")
+            recovered = recover_position(
+                runtime, expired=stop_ctrl.is_duration_reached, for_fishing=True, star_code=recovery_code,
+            )
             if runtime.stopped or _check_stop_reached() is not None:
                 return None
             if not recovered:
@@ -3611,6 +3623,7 @@ class CoastalFishingAction(CustomAction):
             tracker.flush(force=True)
 
         def _summary(ending: str, tracker: FishingSessionTracker) -> str:
+            ending = fishing_summary_ending(ending, stop_reason)
             reason_tag = "" if ending == "已停止" else format_stop_reason_tag(stop_reason)
             gold_note_end = f"（含金边 {gold_catches} 次）" if gold_catches > 0 else ""
             eat_note_end = f"，自动进食 {eats} 次" if eats > 0 else ""
@@ -3660,7 +3673,6 @@ class CoastalFishingAction(CustomAction):
             blurred_rod_occluded_streak = 0
             hidden_hud_diag_logged = False
             next_social_popup_check_at = -1e9
-            post_eat_hunger_grace_until = -1e9
 
             while not runtime.stopped:
                 frames_seen += 1
@@ -3966,7 +3978,7 @@ class CoastalFishingAction(CustomAction):
                     hidden_hud_diag_logged = False
 
                 # 4. Pre-patrol zero-hunger check.
-                if not patrol_only and now >= post_eat_hunger_grace_until:
+                if not patrol_only:
                     stamina = ensure_stamina(
                         runtime,
                         adapter,
@@ -3974,19 +3986,21 @@ class CoastalFishingAction(CustomAction):
                         frame,
                         auto_eat=auto_eat,
                         mode=_COASTAL_MODE_CONFIG,
+                        cast_strategy_key=cast_strategy.key,
+                        eat_metrics=eat_metrics,
                         fishing_vision=fishing_vision,
                         dialogue_detector=detector,
                     )
                     frame = stamina.frame
                     if isinstance(stamina, StaminaExhausted):
+                        stop_reason = stamina.stop_reason
+                        stamina_stopped = not runtime.stopped
                         walking = False
                         break
                     # `ensure_stamina` 内部一旦调用过 `adapter.release()`（即便取消「还不是很饿」返回 eats_added==0），
                     # 必须同步将 `walking` 置 False，防止外层误以为仍在按住前进键导致状态失步。
                     if stamina.released:
                         walking = False
-                        # 刚完成进食或刚由「还不是很饿/似乎还是很饱」确认当前不饿，短暂忽略饥饿条动画残影，避免连按 Z。
-                        post_eat_hunger_grace_until = task_time.monotonic() + 5.0
                     eats += stamina.eats_added
                     if stamina.eats_added > 0:
                         walking = False
@@ -4308,6 +4322,8 @@ class CoastalFishingAction(CustomAction):
                                                 exhausted_recoveries=exhausted_recoveries,
                                                 reason="抛竿时检测到角色没有力气",
                                                 mode=_COASTAL_MODE_CONFIG,
+                                                cast_strategy_key=cast_strategy.key,
+                                                eat_metrics=eat_metrics,
                                                 fishing_vision=fishing_vision,
                                                 adapter=adapter,
                                                 dialogue_detector=detector,
@@ -4315,15 +4331,10 @@ class CoastalFishingAction(CustomAction):
                                         exhausted_recoveries = eat_res.next_recoveries
                                         if isinstance(eat_res, FallbackEatStopped) or runtime.stopped:
                                             return False
-                                        if isinstance(eat_res, FallbackEatUnconfirmed):
-                                            runtime.log(f"进食后未能确认体力恢复，{_COASTAL_MODE_CONFIG.mode_label}安全停止。")
-                                            loop_outcome = _CastLoopStop()
+                                        if isinstance(eat_res, (FallbackEatUnconfirmed, FallbackEatBlocked)):
+                                            loop_outcome = _CastLoopStop(eat_res.stop_reason)
                                             break
-                                        if isinstance(eat_res, FallbackEatBlocked):
-                                            loop_outcome = _CastLoopStop()
-                                            break
-                                        if eat_res.eaten > 0:
-                                            eats += 1
+                                        eats += eat_res.eaten
                                         runtime.log("体力已恢复，原地重新确认刚才的鱼影。", detail=True)
                                         refreshed = reacquire_nearby_fish(runtime, best_fish, retry_candidates)
                                         if refreshed is None:
@@ -4414,7 +4425,8 @@ class CoastalFishingAction(CustomAction):
                                         _nav_ctrl.relative_camera(runtime.controller, -verify_yaw, 0)
                                         runtime.sleep(0.08)
                                     if isinstance(loop_outcome, _CastLoopStop):
-                                        stop_reason = "体力不足，未能恢复抛竿"
+                                        stop_reason = loop_outcome.stop_reason
+                                        stamina_stopped = not runtime.stopped
                                         break
                                     runtime.log("进食后附近未找到原鱼影，继续沿岸搜索。", detail=True)
                                     stall_grace_until = task_time.monotonic() + 2.5
@@ -4428,6 +4440,7 @@ class CoastalFishingAction(CustomAction):
                                         pre_aim_frame=pre_aim_frame,
                                         target=best_fish,
                                         extra_meta=aim_extra_meta,
+                                        collect_out_of_range=True,
                                     )
                                 if isinstance(loop_outcome, _AimCancelled):
                                     aim_cancels += 1
@@ -4483,7 +4496,7 @@ class CoastalFishingAction(CustomAction):
                                     if loop_outcome.is_radiant:
                                         stats_tracker.note_catch_radiant(loop_outcome.name)
                                     if loop_outcome.is_new:
-                                        stats_tracker.new_catches += 1
+                                        stats_tracker.note_new_catch()
                                     stats_tracker.note_last_catch(
                                         loop_outcome.name,
                                         rarity=loop_outcome.rarity,
@@ -5660,7 +5673,7 @@ class CoastalFishingAction(CustomAction):
             if not runtime.stopped and last_patrol_frame is not None:
                 _brake_live_sprint()
             sprint_sync.last_toggled_frame = None
-            interrupted = bool(network_error_reason) or overlay_blocked or no_catch_stopped or pier_recovery_failed or coast_search_failed
+            interrupted = eat_metrics.blocked or bool(network_error_reason) or overlay_blocked or no_catch_stopped or pier_recovery_failed or coast_search_failed
             if stats_tracker is not None:
                 stats_tracker.finish(
                     status="stopped" if runtime.stopped else "interrupted" if interrupted else "completed",
@@ -5692,7 +5705,9 @@ class CoastalFishingAction(CustomAction):
                     t_stop_reason = "no_catch_timeout"
                 elif pier_recovery_failed:
                     t_stop_reason = "pier_recovery_failed"
-                elif "体力" in stop_reason or "生机" in stop_reason or "没有力气" in stop_reason:
+                elif eat_metrics.failure:
+                    t_stop_reason = eat_metrics.stop_code
+                elif stamina_stopped or "体力" in stop_reason or "生机" in stop_reason or "没有力气" in stop_reason:
                     t_stop_reason = "stamina_exhausted"
                 elif "鱼竿" in stop_reason or "钓竿" in stop_reason:
                     t_stop_reason = "rod_equip_failed"
@@ -5722,6 +5737,7 @@ class CoastalFishingAction(CustomAction):
                     escaped=escaped,
                     misses=misses,
                     stop_reason=t_stop_reason,
+                    **eat_metrics.summary(),
                 )
             adapter.release()
             if runtime.stopped and stats_tracker is not None and casts > 0:

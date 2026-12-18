@@ -1,4 +1,6 @@
 import { useAccountStateStore } from '@/stores/accountStateStore';
+import { useIntegrityStore } from '@/stores/integrityStore';
+import { IntegrityBanner } from '@/components/shell/IntegrityNotice';
 import { useFishingOverlaySync } from '@/hooks/useFishingOverlaySync';
 import { useWindowPinSync } from '@/hooks/useWindowPinSync';
 import {
@@ -158,6 +160,12 @@ function App() {
     if (isTauri() || loadingState !== 'success') return;
     wsService.connect();
     return wsService.disconnect;
+  }, [loadingState]);
+  useEffect(() => {
+    if (loadingState !== 'success') return;
+    const stop = useIntegrityStore.getState().initListener();
+    void useIntegrityStore.getState().refresh();
+    return stop;
   }, [loadingState]);
   useFishingOverlaySync(loadingState === 'success');
   useWindowPinSync(loadingState === 'success');
@@ -1660,15 +1668,26 @@ function App() {
     </>
   );
 
-  const desktopTopBanner = versionWarning ? (
-    <Suspense fallback={null}>
-      <LazyVersionWarningModal
-        current={versionWarning.current}
-        minimum={versionWarning.minimum}
-        onClose={() => setVersionWarning(null)}
-      />
-    </Suspense>
-  ) : null;
+  const canShowIntegrityBanner =
+    !showBadPathModal &&
+    !showVCRedistModal &&
+    setupVersion >= SETUP_VERSION &&
+    onboardingCompleted;
+
+  const desktopTopBanner = (
+    <>
+      {versionWarning && (
+        <Suspense fallback={null}>
+          <LazyVersionWarningModal
+            current={versionWarning.current}
+            minimum={versionWarning.minimum}
+            onClose={() => setVersionWarning(null)}
+          />
+        </Suspense>
+      )}
+      {canShowIntegrityBanner && <IntegrityBanner />}
+    </>
+  );
 
   return (
     <ShellProvider

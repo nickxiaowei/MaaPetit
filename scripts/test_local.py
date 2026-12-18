@@ -68,7 +68,7 @@ def main() -> int:
         print(temp, flush=True)
         with ThreadPoolExecutor(max_workers=1) as pool:
             ui = pool.submit(run, "client", [
-                node, str(vitest), "run", "--pool=vmThreads", "--maxWorkers=3",
+                node, str(vitest), "run", "--pool=vmThreads", "--maxWorkers=4",
             ], client, temp)
             os.chdir(ROOT)
             sys.path.insert(0, str(ROOT))
