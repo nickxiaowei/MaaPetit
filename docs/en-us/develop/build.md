@@ -17,7 +17,9 @@ This guide covers setting up a Windows x64 build machine, compiling the Tauri de
 
 From `client/`, run `pnpm run dev:daemon` to start both Vite and the Rust daemon. Open the printed MaaPetit Web URL and enter the one-time code. Use `pnpm run dev:daemon --allow-lan` only on a trusted network. Restart the command after Rust changes.
 
-The development hosts share the repository data directory by default. Stop the current host before switching. To reuse a running desktop development server, run `cargo run -p maapetit-daemon -- --port 12702 --data-dir <separate-directory>` from `client/src-tauri/`.
+Windows development and release builds share `%LOCALAPPDATA%\MaaPetit-Offline` by default. The development build reads the release settings directly and leaves existing repository data untouched. Settings saved in either build affect both. To isolate the project and data directories in a debug build, set `MAAPETIT_DEV_HOME` explicitly.
+
+The desktop and daemon share a data directory by default. Stop the current host before switching. To reuse a running desktop development server, run `cargo run -p maapetit-daemon -- --port 12702 --data-dir <separate-directory>` from `client/src-tauri/`.
 
 ## Linux Development & Runtime (Experimental)
 

@@ -727,7 +727,7 @@ pub fn get_exe_dir() -> Result<String, String> {
 
 /// 获取应用数据目录路径
 /// - macOS: ~/Library/Application Support/MXU/
-/// - Windows 发布版使用当前用户的 MaaPetit-Offline 数据目录
+/// - Windows 默认使用当前用户的 MaaPetit-Offline 数据目录
 pub fn get_data_dir() -> Result<String, String> {
     let data_dir = get_app_data_dir()?;
     Ok(data_dir.to_string_lossy().to_string())

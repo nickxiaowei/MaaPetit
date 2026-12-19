@@ -25,7 +25,9 @@ pnpm run dev:app
 
 在 `client/` 下运行 `pnpm run dev:daemon`，会一并启动 Vite 和 Rust 守护进程。打开终端打印的 MaaPetit Web 地址，输入一次性配对码。可信局域网内可使用 `pnpm run dev:daemon --allow-lan`。修改 Rust 后需要重新启动命令。
 
-桌面端和守护进程默认共用仓库根目录下的数据。切换前先退出当前宿主。若桌面开发版已经启动了 Vite，可在 `client/src-tauri/` 下运行 `cargo run -p maapetit-daemon -- --port 12702 --data-dir <独立数据目录>` 复用同一个 Vite 服务。
+Windows 开发版和正式版默认共用 `%LOCALAPPDATA%\MaaPetit-Offline`。开发版直接读取正式版设置，保留仓库中的旧数据，不自动合并。任一版本保存的设置都会影响另一版本。调试构建可显式设置 `MAAPETIT_DEV_HOME`，使用独立的项目和数据目录。
+
+桌面端和守护进程默认共用数据目录。切换前先退出当前宿主。若桌面开发版已经启动了 Vite，可在 `client/src-tauri/` 下运行 `cargo run -p maapetit-daemon -- --port 12702 --data-dir <独立数据目录>` 复用同一个 Vite 服务。
 
 ## 构建环境要求
 
