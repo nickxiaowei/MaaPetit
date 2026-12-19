@@ -1,5 +1,5 @@
 import json
-from threading import Event
+from threading import get_ident
 from unittest.mock import Mock
 
 import numpy as np
@@ -29,7 +29,8 @@ def test_cancel_keeps_finished_sections_and_uses_data_directory(tmp_path, monkey
     scanner = album.Scanner(Mock(), "a" * 32, 1, section_keys=("creature",))
     reader = Mock()
     reader.read.return_value = ["草鱼"]
-    scanner.recognize(reader, "fish", [], Event(), 1)
+    scanner.rt.stopped = False
+    scanner.recognize(reader, "fish", [], 1)
     scanner.report("stopped", status="stopped")
     assert scanner.path == data_dir / "cache" / "album-sync.json"
     cache = json.loads(scanner.path.read_text(encoding="utf8"))
@@ -218,18 +219,40 @@ def test_header_crop_detects_left_hud_change_on_21x9_ultrawide():
     assert diff > 20.0
 
 
-def test_drain_finished_jobs_surfaces_background_error_early():
-    from concurrent.futures import Future
+def test_album_ocr_stays_on_scanner_thread_and_fails_before_next_click(tmp_path, monkeypatch):
+    monkeypatch.setattr(album, "album_sync_cache_path", lambda: tmp_path / "album.json")
+    scanner = album.Scanner(Mock(stopped=False), "a" * 32, 1, section_keys=("creature",))
+    scanner._is_main_home = Mock(return_value=(True, Mock()))
+    scanner._click_home_section = Mock()
+    scanner.title = Mock(return_value=(None, None, "生物 水生", 1))
+    scanner.walk = Mock(return_value=(None, None, [Mock()]))
+    scanner.click = Mock()
+    owner = get_ident()
 
-    ok_job: Future[None] = Future()
-    ok_job.set_result(None)
-    bad_job: Future[None] = Future()
-    bad_job.set_exception(ValueError("stitch failed"))
-    pending_job: Future[None] = Future()
+    def fail_ocr(*args):
+        assert get_ident() == owner
+        raise ValueError("stitch failed")
 
-    jobs = {"fish": ok_job, "land": bad_job, "star": pending_job}
+    monkeypatch.setattr(album.Reader, "read", fail_ocr)
     with pytest.raises(ValueError, match="stitch failed"):
-        album.Scanner._drain_finished_jobs(jobs)
-    assert "fish" not in jobs
-    assert "land" not in jobs
-    assert "star" in jobs
+        scanner.run()
+    scanner.click.assert_not_called()
+    assert scanner.results == {}
+
+
+def test_stop_between_nameplates_leaves_partial_tab_unpublished(tmp_path, monkeypatch):
+    monkeypatch.setattr(album, "album_sync_cache_path", lambda: tmp_path / "album.json")
+    scanner = album.Scanner(Mock(stopped=False), "a" * 32, 1)
+    reader = album.Reader(scanner.rt.context)
+    monkeypatch.setattr(album, "join_frames", lambda frames: None)
+    monkeypatch.setattr(album, "nameplates", lambda image, tab: [1, 2])
+
+    def stop_after_first(patch):
+        assert patch == 1
+        scanner.rt.stopped = True
+        return "草鱼"
+
+    monkeypatch.setattr(reader, "read_name", stop_after_first)
+    with pytest.raises(album.TaskStopped):
+        scanner.recognize(reader, "fish", [], 2)
+    assert scanner.results == {}
