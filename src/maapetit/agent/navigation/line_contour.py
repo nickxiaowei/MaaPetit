@@ -805,6 +805,9 @@ def should_white_line_sprint(
     stall_ticks: int = 0,
     currently_sprinting: bool = False,
     straight_ticks: int = 3,
+    start_ticks: int = 3,
+    keep_bearing_deg: float = 15.0,
+    keep_preview_deg: float = 22.0,
 ) -> bool:
     """Decide whether white-line patrol should hold Shift sprint (auto-brakes on bends/fish/ends)."""
     if (
@@ -824,11 +827,11 @@ def should_white_line_sprint(
     max_dist = 110.0 if currently_sprinting else 75.0
     if float(plan.dist_to_line_px) > max_dist:
         return False
-    max_bearing = 15.0 if currently_sprinting else 10.0
-    max_preview = 22.0 if currently_sprinting else 16.0
+    max_bearing = keep_bearing_deg if currently_sprinting else 10.0
+    max_preview = keep_preview_deg if currently_sprinting else 16.0
     if abs(float(plan.bearing_deg)) > max_bearing or abs(float(plan.preview_bearing_deg)) > max_preview:
         return False
-    if (not currently_sprinting) and int(straight_ticks) < 3:
+    if (not currently_sprinting) and int(straight_ticks) < start_ticks:
         return False
     return True
 

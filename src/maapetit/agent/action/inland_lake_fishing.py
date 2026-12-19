@@ -205,14 +205,14 @@ DEAD_END_CONFIRM_TICKS: int = 3
 # Near a bend or the end of the line, walk in pulses and let go of `W` before the next capture: holding it
 # through 0.1-0.3 s of capture + segmentation + fish detection carried the character ~1 tile past corners
 # (onto the pond side, or round the wrong way at the next corner, issue #619).
-CAREFUL_PREVIEW_DEG: float = 26.0
-CAREFUL_BEARING_DEG: float = 20.0
-CAREFUL_REACH_PX: float = 200.0
+CAREFUL_PREVIEW_DEG: float = 32.0
+CAREFUL_BEARING_DEG: float = 26.0
+CAREFUL_REACH_PX: float = 170.0
 CAREFUL_PULSE_S: float = 0.22
 # Once turning in place, keep turning until the line is this close to straight ahead. Walking off at ~18 deg
 # left the last fifth of a 90 deg corner to the walking steer, which turns only a few degrees a step: the
 # character set off diagonally and drifted about one path width to the outside of the bend (issue #619).
-PIVOT_EXIT_DEG: float = 6.0
+PIVOT_EXIT_DEG: float = 9.0
 PIVOT_SETTLE_S: float = 0.10
 # The walking steer's gains are camera `dx` per degree of bearing, so on a less sensitive camera it turns less per
 # step: at ~20 px/deg it corrected 1-2 deg a step, and after a corner the character crossed the line and walked on
@@ -243,7 +243,7 @@ _MISSING_SECTOR_SWEEP_STEPS: tuple[int, ...] = (1, 1, -3, -1, -1, 4, 1, 1, -5, -
 # corner and set off ~5 deg short (issue #619). The first step stays the usual one, so a single frame that misreads
 # something as the line turns the camera no farther than before. The move goes out in pieces no larger than the
 # steps the camera was measured with.
-PIVOT_EXIT_MEASURED_DEG: float = 3.0
+PIVOT_EXIT_MEASURED_DEG: float = 7.0
 PIVOT_ONE_SHOT_FRACTION: float = 0.9
 PIVOT_ONE_SHOT_MIN_DEG: float = 15.0
 PIVOT_ONE_SHOT_PIECE_DX: int = 300
@@ -265,8 +265,8 @@ CORNER_TAP_MIN_S: float = 0.12
 CORNER_TAP_MAX_S: float = 0.30
 # The shortest tap goes ~40-55 px with its glide: closer than about half that, turn where it stands (from 17-23 px
 # one more tap ended 23-33 px past the corner).
-CORNER_ARRIVED_PX: float = 25.0
-CORNER_SETTLE_S: float = 0.10
+CORNER_ARRIVED_PX: float = 30.0
+CORNER_SETTLE_S: float = 0.07
 CORNER_TAP_FRESH_S: float = 1.5
 # Patrol steps this far apart had a pause between them (a cast, a popup). The character often does not take the first
 # tap after one, in whole or in part: that tap says nothing about being held up or about how fast it walks.
@@ -957,6 +957,20 @@ class _ContinuousLinePatrol:
         else:
             self._dead_end_creep_ticks = 0
 
+    def motion_label(self, plan: LineContour2DPlan) -> str:
+        """Describe the last patrol decision for the debug overlay."""
+        if plan.at_dead_end:
+            return "终点"
+        if not plan.found:
+            return "找线"
+        if self.pivoting:
+            return "原地转向"
+        if not self.walking:
+            if self._corner_last_tap is not None:
+                return "拐点点按"
+            return "弯前减速" if self._corner_slopes else "点按"
+        return "奔跑" if self.currently_sprinting else "步行"
+
     def _pulse_forward(self, adapter: ForegroundInput, tick_s: float) -> float:
         """Walk one pulse and let go, so the next capture and inference happen standing still."""
         from_rest = not self.walking
@@ -1373,6 +1387,9 @@ class _ContinuousLinePatrol:
             stall_ticks=0,
             currently_sprinting=self.currently_sprinting,
             straight_ticks=self.straight_ticks,
+            start_ticks=2,
+            keep_bearing_deg=18.0,
+            keep_preview_deg=26.0,
         )
         self.sync_sprint(runtime, adapter, frame, now, want=want_sprint)
         if yaw_dx != 0 and align_camera:
@@ -3215,19 +3232,6 @@ def run_inland_lake_fishing(
                     approaching_fish = True
 
             plan = _plan_frame(frame, seg_res=seg_res)
-            if debug_hud.is_active():
-                debug_hud.update_fishing(
-                    mode="inland_lake",
-                    phase="patrolling",
-                    phase_label="鱼塘 2D 沿线巡逻",
-                    detail=(
-                        f"bearing={plan.bearing_deg:+.1f}° preview={plan.preview_bearing_deg:+.1f}° "
-                        f"reach={int(plan.reach_px)}px {'RUN' if patrol.currently_sprinting else 'WALK'}"
-                    ),
-                    cast_no=counters.casts,
-                    catches=counters.catches,
-                )
-
             with timed("patrol"):
                 step_status, fwd_px = patrol.step(
                     runtime,
@@ -3239,6 +3243,18 @@ def run_inland_lake_fishing(
                     loop_at_end=(route_end_mode == "turnaround"),
                     has_fish_candidate=approaching_fish or bool(castable),
                     enable_sprint=enable_sprint and counters.range_retry is None,
+                )
+            if debug_hud.is_active():
+                debug_hud.update_fishing(
+                    mode="inland_lake",
+                    phase="patrolling",
+                    phase_label=f"鱼塘巡逻 · {patrol.motion_label(plan)}",
+                    detail=(
+                        f"偏角 {plan.bearing_deg:+.1f}° 预瞄 {plan.preview_bearing_deg:+.1f}° "
+                        f"可见 {int(plan.reach_px)}px"
+                    ),
+                    cast_no=counters.casts,
+                    catches=counters.catches,
                 )
             if step_status == "moved":
                 skip_zones = shift_skip_zones(skip_zones, shift_dy=fwd_px, now=task_time.monotonic())
